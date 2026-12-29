@@ -16,10 +16,12 @@ import {
 } from './roomMemory'
 import type { ChatMediaPart } from '@/types'
 import type { RoomRelayChainState } from './roomRelayCaps'
+import type { RoomStallState } from './roomStallReminder'
 
 export { advanceRoomMemory } from './roomMemory'
 export type { RoomMemory, RoomPromptBudget, RoomPromptBudgetPreset, TurnPromptOptions } from './roomMemory'
 export type { RoomRelayCaps, RoomRelayChainState, RoomRelayPauseReason } from './roomRelayCaps'
+export type { RoomStallConfig, RoomStallPauseReason, RoomStallState } from './roomStallReminder'
 
 export interface RoomMember {
   botId: string
@@ -73,6 +75,8 @@ export interface RoomMessage {
   references?: RoomReference[]
   authorBotId?: string
   notice?: boolean
+  /** Non-blocking BotArk stall nudge posted once per stall episode; not a failure notice. */
+  stallReminder?: boolean
   final?: boolean
   handoffBotIds?: string[]
   localOnly?: boolean
@@ -121,6 +125,12 @@ export interface CollabRoom {
   allowRelayReturn?: boolean
   /** Local-only autonomous relay chain counters; reset on human briefs, Continue, clear, and branch. */
   relayChain?: RoomRelayChainState
+  /** Consecutive non-progress autonomous turns before a stall reminder (default 4, 0 = off, range 2..12). */
+  stallRemindAfter?: number
+  /** Additional non-progress turns after the reminder before pausing for review (default 4, range 1..12). */
+  stallEscalateAfter?: number
+  /** Local-only stall counters; reset on human messages, progress, Continue, clear, disable, and branch. */
+  stallState?: RoomStallState
 }
 
 export function normalizeMentionName(name: string): string {

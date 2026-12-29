@@ -3395,4 +3395,13 @@ export const ES: Record<string, string> = {
   "connectivity.reason.redirect_blocked": "Redirección a otro origen bloqueada",
   "connectivity.reason.unsupported_platform": "Esta plataforma no tiene un endpoint remoto fijo",
   "connectivity.reason.network": "Error de red",
+  "Stall reminder": "Aviso de estancamiento",
+  "Nudge autonomous rooms that stop making progress, then pause for your review.": "Avisa cuando una sala autónoma deja de avanzar y, si sigue sin progresar, la pausa para que la revises.",
+  "Remind after idle turns": "Avisar tras turnos sin avances",
+  "Pause after extra idle turns": "Pausar tras turnos adicionales sin avances",
+  "Idle turns {count}/{max}": "Sin avances {count}/{max}",
+  "Continue anyway": "Continuar de todos modos",
+  "This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.": "Esta sala lleva varios turnos sin avances nuevos. Resume lo que ya está acordado y pasa al siguiente paso o a una conclusión final.",
+  "Room stalled ({0} turns without progress). Still awaiting: {1}": "Sala estancada ({0} turnos sin avances). Todavía esperando: {1}",
+  "Room stalled ({0} turns without progress).": "Sala estancada ({0} turnos sin avances).",
 }

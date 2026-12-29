@@ -3522,4 +3522,13 @@ export const CA: Record<string, string> = {
   "connectivity.reason.redirect_blocked": "Redirecció a un altre origen blocada",
   "connectivity.reason.unsupported_platform": "Aquesta plataforma no té cap endpoint remot fix",
   "connectivity.reason.network": "Error de xarxa",
+  "Stall reminder": "Avís d’estancament",
+  "Nudge autonomous rooms that stop making progress, then pause for your review.": "Avisa quan una sala autònoma deixa d’avançar i, si continua sense progressar, la pausa perquè la revisis.",
+  "Remind after idle turns": "Avisa després de torns sense avenços",
+  "Pause after extra idle turns": "Pausa després de torns addicionals sense avenços",
+  "Idle turns {count}/{max}": "Sense avenços {count}/{max}",
+  "Continue anyway": "Continua de totes maneres",
+  "This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.": "Aquesta sala porta diversos torns sense avenços nous. Resumeix el que ja està acordat i passa al pas següent o a una conclusió final.",
+  "Room stalled ({0} turns without progress). Still awaiting: {1}": "Sala estancada ({0} torns sense avenços). Encara esperant: {1}",
+  "Room stalled ({0} turns without progress).": "Sala estancada ({0} torns sense avenços).",
 }

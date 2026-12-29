@@ -58,6 +58,18 @@ import {
   resolveRoomRelayCaps,
   type RoomRelayPauseReason
 } from './roomRelayCaps'
+import {
+  STALL_REMINDER_NOTICE,
+  clampStallEscalateAfter,
+  clampStallRemindAfter,
+  evaluateRoomStall,
+  hasObservableProgress,
+  normalizeRoomStallState,
+  recordStallTurn,
+  resolveRoomStallConfig,
+  stallEscalationTurns,
+  type RoomStallPauseReason
+} from './roomStallReminder'
 import { COORDINATOR_ROOM_SUFFIX } from './roomTitle'
 import { requestedTool } from './toolRequests'
 import { collectProjectResult, projectAccessFor, projectBriefText, projectsAvailable, useProjects } from '@/projects/projectsClient'
@@ -77,7 +89,7 @@ export interface RoomQueuedTurnRef {
   handoffId?: string
 }
 
-export type RoomPauseReason = 'round-limit' | RoomRelayPauseReason
+export type RoomPauseReason = 'round-limit' | RoomRelayPauseReason | RoomStallPauseReason
 
 export interface RoomRoundLimitPause {
   limit: number
@@ -183,6 +195,7 @@ export const useRooms = create<RoomState>()(
                 const promptBudget = r.promptBudget !== undefined ? normalizeRoomPromptBudget(r.promptBudget) : undefined
                 const branchOrigin = r.branchOrigin !== undefined ? normalizeRoomBranchOrigin(r.branchOrigin) : undefined
                 const relayChain = r.relayChain !== undefined ? normalizeRoomRelayChain(r.relayChain) : undefined
+                const stallState = r.stallState !== undefined ? normalizeRoomStallState(r.stallState) : undefined
                 return {
                   id: String(r.id),
                   title: typeof r.title === 'string' && r.title.trim() ? r.title : '协作讨论',
@@ -218,7 +231,14 @@ export const useRooms = create<RoomState>()(
                   ...(r.allowRelayReturn !== undefined
                     ? { allowRelayReturn: normalizeAllowRelayReturn(r.allowRelayReturn) }
                     : {}),
-                  ...(relayChain ? { relayChain } : {})
+                  ...(relayChain ? { relayChain } : {}),
+                  ...(r.stallRemindAfter !== undefined
+                    ? { stallRemindAfter: clampStallRemindAfter(r.stallRemindAfter) }
+                    : {}),
+                  ...(r.stallEscalateAfter !== undefined
+                    ? { stallEscalateAfter: clampStallEscalateAfter(r.stallEscalateAfter) }
+                    : {}),
+                  ...(stallState ? { stallState } : {})
                 }
               })
           : []
@@ -703,6 +723,9 @@ function formatRoomPauseError(roomId: string, pause: RoomRoundLimitPause): strin
   const room = roomById(roomId)
   const pendingNames = collectPendingMemberNames(roomId, pause.pending)
   const awaiting = pendingNames.length ? `，待回复：${pendingNames.map((name) => '@' + name).join('、')}` : ''
+  if (reason === 'stall-escalated') {
+    return `讨论已停滞（连续 ${pause.limit} 轮无新进展）${awaiting}`
+  }
   if (reason === 'max-relay-hops') {
     return `已达接力上限（${pause.limit} 跳）${awaiting}`
   }
@@ -739,7 +762,14 @@ export function updateRoomConfig(
   patch: Partial<
     Pick<
       CollabRoom,
-      'mode' | 'limit' | 'promptBudget' | 'maxRelayHops' | 'maxRevisitsPerMember' | 'allowRelayReturn'
+      | 'mode'
+      | 'limit'
+      | 'promptBudget'
+      | 'maxRelayHops'
+      | 'maxRevisitsPerMember'
+      | 'allowRelayReturn'
+      | 'stallRemindAfter'
+      | 'stallEscalateAfter'
     >
   >
 ) {
@@ -757,9 +787,18 @@ export function updateRoomConfig(
         : {}),
       ...(patch.allowRelayReturn !== undefined
         ? { allowRelayReturn: normalizeAllowRelayReturn(patch.allowRelayReturn) }
+        : {}),
+      ...(patch.stallRemindAfter !== undefined
+        ? { stallRemindAfter: clampStallRemindAfter(patch.stallRemindAfter) }
+        : {}),
+      ...(patch.stallEscalateAfter !== undefined
+        ? { stallEscalateAfter: clampStallEscalateAfter(patch.stallEscalateAfter) }
         : {})
     }
     if (nextMode === 'manual' && next.relayChain !== undefined) delete next.relayChain
+    if ((nextMode === 'manual' || next.stallRemindAfter === 0) && next.stallState !== undefined) {
+      delete next.stallState
+    }
     if (patch.promptBudget !== undefined) {
       const promptBudget = normalizeRoomPromptBudget(patch.promptBudget)
       if (promptBudget) next.promptBudget = promptBudget
@@ -779,6 +818,7 @@ export function clearRoomTranscript(id: string) {
     brief: '',
     memory: undefined,
     relayChain: undefined,
+    stallState: undefined,
     members: r.members.map((m) => ({ ...m, ...freshRoomSession(m.platform) }))
   }))
 }
@@ -933,7 +973,7 @@ export function sendBranchConclusionToParent(
   const built = buildBranchConclusionMessage(branch, messageId)
   if (!built.ok) return built
   update(parent.id, (r) =>
-    advanceRoomMemory({ ...r, relayChain: undefined, messages: [...r.messages, built.message] })
+    advanceRoomMemory({ ...r, relayChain: undefined, stallState: undefined, messages: [...r.messages, built.message] })
   )
   return { ok: true, parentRoomId: parent.id, message: built.message }
 }
@@ -1931,14 +1971,34 @@ async function runRoomLoop(
             isToolContinuation: Boolean(next.toolContinuation)
           })
         : undefined
+      // Same-member [TOOL] continuations are one unit of work with the tool request that
+      // already reset the counter, so they never count as additional stall turns.
+      const stallConfig = latest.mode === 'auto' ? resolveRoomStallConfig(latest) : undefined
+      const stallTracked = Boolean(stallConfig?.enabled) && !next.toolContinuation
+      const nextStallState = stallTracked
+        ? recordStallTurn(latest.stallState, hasObservableProgress(post, {
+            isFinalDeliverable: done,
+            isToolAction: toolRequest,
+            members: latest.members,
+            priorMessages: latest.messages
+          }))
+        : undefined
       useRooms.setState((s) => ({
-        rooms: s.rooms.map((r) => r.id === id ? withRoomUnread(r, advanceRoomMemory({
-          ...r,
-          finalId: done ? post.id : undefined,
-          messages: appendPost ? [...r.messages, post] : r.messages,
-          members,
-          ...(relayChain ? { relayChain } : {})
-        })) : r),
+        rooms: s.rooms.map((r) => {
+          if (r.id !== id) return r
+          const updated: CollabRoom = {
+            ...r,
+            finalId: done ? post.id : undefined,
+            messages: appendPost ? [...r.messages, post] : r.messages,
+            members,
+            ...(relayChain ? { relayChain } : {})
+          }
+          if (stallTracked) {
+            if (nextStallState) updated.stallState = nextStallState
+            else delete updated.stallState
+          }
+          return withRoomUnread(r, advanceRoomMemory(updated))
+        }),
         speakers: clearRoomSpeaker(s, id, member.name),
         liveReplies: { ...s.liveReplies, [id]: undefined }
       }))
@@ -2048,6 +2108,34 @@ async function runRoomLoop(
           }
         }
       }
+      if (stallConfig?.enabled && stallTracked && nextStallState) {
+        const stallAction = evaluateRoomStall(nextStallState, stallConfig, queue.length > 0)
+        if (stallAction === 'remind') {
+          const reminder: RoomMessage = {
+            id: createId('post'),
+            author: 'BotArk',
+            stallReminder: true,
+            localOnly: true,
+            text: STALL_REMINDER_NOTICE,
+            createdAt: Date.now()
+          }
+          update(id, (r) => advanceRoomMemory({
+            ...r,
+            stallState: { ...nextStallState, reminded: true },
+            messages: [...r.messages, reminder]
+          }))
+        } else if (stallAction === 'escalate') {
+          const totalTurns = stallEscalationTurns(stallConfig)
+          const mergedPause = mergeRoundLimitPause(id, {
+            limit: totalTurns,
+            reason: 'stall-escalated',
+            pending: snapshotQueue(queue)
+          })
+          pauseRoomOutboxForRoundLimit(id)
+          setError(id, formatRoomPauseError(id, mergedPause))
+          break
+        }
+      }
     }
     if (
       deferredRelayReturns.length > 0 &&
@@ -2083,10 +2171,11 @@ async function runRoomLoop(
 }
 
 /**
- * Resumes a room paused at its round cap or relay cap for another `extraRounds`
- * turns (defaulting to `room.limit`) without appending a new human brief or
- * resetting member sessions, cursors, or room memory. Resuming from a pause
- * starts a fresh relay chain window and preserves queued outbox items.
+ * Resumes a room paused at its round cap, relay cap, or stall escalation for
+ * another `extraRounds` turns (defaulting to `room.limit`) without appending a
+ * new human brief or resetting member sessions, cursors, or room memory.
+ * Resuming from a pause starts a fresh relay chain and stall window and
+ * preserves queued outbox items.
  */
 export async function continueRoom(id: string, extraRounds?: number): Promise<void> {
   if (runs.has(id)) return
@@ -2107,8 +2196,8 @@ export async function continueRoom(id: string, extraRounds?: number): Promise<vo
   stopRoom(id)
   setError(id)
   setRoundLimitPause(id, undefined)
-  if (pause && room.relayChain) {
-    update(id, (r) => ({ ...r, relayChain: undefined }))
+  if (pause && (room.relayChain || room.stallState)) {
+    update(id, (r) => ({ ...r, relayChain: undefined, stallState: undefined }))
   }
   const run = createRoomRun(id, roomSlackDestination(room))
   const byId = new Map(room.messages.map((m) => [m.id, m]))
@@ -2277,7 +2366,14 @@ export async function submitBrief(
   }
   try {
     update(id, (r) =>
-      advanceRoomMemory({ ...r, brief: text, finalId: undefined, relayChain: undefined, messages: [...r.messages, message] })
+      advanceRoomMemory({
+        ...r,
+        brief: text,
+        finalId: undefined,
+        relayChain: undefined,
+        stallState: undefined,
+        messages: [...r.messages, message]
+      })
     )
     const coordinator = room.members.find((m) => m.botId === room.coordinatorId)
     const initial = coordinator ? [coordinator] : mentions(text, room.members)
