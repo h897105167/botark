@@ -1,8 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const MAIN_DIR = join(process.cwd(), 'src', 'main')
+
+/** Repo-relative POSIX path on every OS (`relative()` yields backslashes on Windows). */
+function repoPath(file: string): string {
+  return relative(process.cwd(), file).split(sep).join('/')
+}
 
 /**
  * Markers that prove an IPC registration validates its sender before doing work.
@@ -189,7 +194,7 @@ function findRegistrations(file: string, source: string): Registration[] {
 describe('structural guard: every main-process IPC registration validates its sender', () => {
   const files = listSourceFiles(MAIN_DIR)
   const allRegistrations = files.flatMap((file) =>
-    findRegistrations(relative(process.cwd(), file), readFileSync(file, 'utf8'))
+    findRegistrations(repoPath(file), readFileSync(file, 'utf8'))
   )
 
   it('finds IPC registrations across the main process (sanity check that the scanner works)', () => {
@@ -206,7 +211,7 @@ describe('structural guard: every main-process IPC registration validates its se
 
   it('restricts secondary-window guards to the update popup module only', () => {
     const secondary = files
-      .map((file) => relative(process.cwd(), file))
+      .map((file) => repoPath(file))
       .filter((file) => readFileSync(join(process.cwd(), file), 'utf8').includes('assertUpdateWindowSender'))
     expect(secondary.sort()).toEqual([...SECONDARY_WINDOW_EXCEPTION_FILES].sort())
   })
