@@ -1,5 +1,6 @@
 import { DISPLAY_LOCALE_CHANNEL } from '@shared/displayLocale'
 import { getNativeDisplayLocale, setNativeDisplayLocale } from './nativeDisplayCopy'
+import { isPrimaryWindowSender } from './ipcSenderGuard'
 import { registerSlackIpc, stopSlack } from './slack/slackIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
@@ -166,8 +167,7 @@ function updateSettingsMenu(): void {
 
 function registerDisplayIpc(): void {
   ipcMain.on(DISPLAY_LOCALE_CHANNEL, (event, locale: unknown) => {
-    const contents = mainWindow?.webContents
-    if (!contents || !event.senderFrame || event.sender !== contents || event.senderFrame !== contents.mainFrame) return
+    if (!isPrimaryWindowSender(event, () => mainWindow)) return
     if (setNativeDisplayLocale(locale)) {
       if (isMac) updateSettingsMenu()
       trayManager?.refreshMenu()
@@ -175,8 +175,7 @@ function registerDisplayIpc(): void {
   })
   if (isMac) {
     ipcMain.on(SETTINGS_MENU_CHANNEL.ready, (event) => {
-      const contents = mainWindow?.webContents
-      if (contents && event.senderFrame && event.sender === contents && event.senderFrame === contents.mainFrame) {
+      if (isPrimaryWindowSender(event, () => mainWindow)) {
         settingsRequests.rendererReady()
       }
     })
@@ -454,30 +453,30 @@ app.whenReady().then(async () => {
   registerMuseIpc()
   startTrafficReport((line) => console.info(`[muse] ${line}`))
   registerUpdaterIpc(() => mainWindow)
-  registerGrokIpc()
-  registerHarkIpc()
-  registerDotIpc()
-  registerHermesIpc()
-  registerAntigravityIpc()
-  registerCueIpc()
+  registerGrokIpc(() => mainWindow)
+  registerHarkIpc(() => mainWindow)
+  registerDotIpc(() => mainWindow)
+  registerHermesIpc(() => mainWindow)
+  registerAntigravityIpc(() => mainWindow)
+  registerCueIpc(() => mainWindow)
   registerGeminiIpc(() => mainWindow)
   registerQwenIpc(() => mainWindow)
   registerDoubaoIpc(() => mainWindow)
-  registerGeminiWebIpc()
-  registerDsBotIpc()
+  registerGeminiWebIpc(() => mainWindow)
+  registerDsBotIpc(() => mainWindow)
   registerOrcaIpc(() => mainWindow)
   registerTodayIpc(() => mainWindow)
   registerTranscriptExportIpc(() => mainWindow)
   registerFoIpc(() => mainWindow)
-  registerMobileSyncIpc()
-  registerPeerSyncIpc()
+  registerMobileSyncIpc(() => mainWindow)
+  registerPeerSyncIpc(() => mainWindow)
   registerPeerInviteDeepLinkIpc({
     getWindow: () => mainWindow,
     onRendererReady: () => peerInviteLinks.markRendererReady()
   })
   void registerPeerInviteProtocol()
   void autoStartMobileSyncServer()
-  registerVaultIpc()
+  registerVaultIpc(() => mainWindow)
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
   registerProjectsIpc(() => mainWindow)
