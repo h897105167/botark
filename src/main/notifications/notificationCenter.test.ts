@@ -33,6 +33,21 @@ function createTransport(overrides: Partial<NotificationTransport> = {}) {
 }
 
 describe('DesktopNotificationCenter', () => {
+  it('passes inline PNG portraits only on Bot replies and keeps click payloads small', () => {
+    const { transport, shown, clicks } = createTransport()
+    const center = new DesktopNotificationCenter({ transport })
+    const avatarPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    const reply = { category: 'replies', kind: 'reply', botId: 'bot-1', title: 'Reply', body: 'Test' }
+    center.send({ ...reply, key: 'one', avatarPng })
+    expect(shown[0]!.options).toMatchObject({ avatarPng })
+    shown[0]!.click()
+    expect(clicks[0]).not.toHaveProperty('avatarPng')
+    center.send({ ...reply, key: 'two', avatarPng: 'https://example.org/photo.png' })
+    expect(shown[1]!.options).not.toHaveProperty('avatarPng')
+    center.send({ ...reply, key: 'three', category: 'approvals', kind: 'approval', avatarPng })
+    expect(shown[2]!.options).not.toHaveProperty('avatarPng')
+  })
+
   it('reports state and persists enable/category changes', () => {
     const { transport } = createTransport()
     const persist = vi.fn<(prefs: NotificationPreferences) => void>()
