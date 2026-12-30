@@ -400,6 +400,14 @@ export function roomFailureNotice(name: string, delivered: boolean): string {
   return delivered ? `${name} 已收到消息，本轮还没有回复。` : `${name} 本轮未送达。`
 }
 
+/**
+ * English, counter-free stall nudge shown to the next speaker inside `turnPrompt`,
+ * matching the rest of the room prompt scaffolding (the transcript keeps the
+ * localized `STALL_REMINDER_NOTICE` diagnostic).
+ */
+export const STALL_REMINDER_PROMPT_LINE =
+  'This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.'
+
 const ROOM_NOTICE_SUFFIXES = [
   ' 已收到消息，本轮还没有回复。',
   ' 本轮未送达。',
@@ -489,6 +497,7 @@ export function turnPrompt(
   const compactFrame = opts.compactFrame ?? (rawCursor > 0 && !cursorOutOfRange)
 
   const rawPostText = (message: RoomMessage): string => {
+    if (message.stallReminder) return STALL_REMINDER_PROMPT_LINE
     const text = plainAssistant && (message.authorBotId || message.final)
       ? stripRoomProtocolLines(message.text)
       : message.text

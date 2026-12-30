@@ -67,7 +67,6 @@ import {
   normalizeRoomStallState,
   recordStallTurn,
   resolveRoomStallConfig,
-  stallEscalationTurns,
   type RoomStallPauseReason
 } from './roomStallReminder'
 import { COORDINATOR_ROOM_SUFFIX } from './roomTitle'
@@ -2121,13 +2120,12 @@ async function runRoomLoop(
           }
           update(id, (r) => advanceRoomMemory({
             ...r,
-            stallState: { ...nextStallState, reminded: true },
+            stallState: { turns: nextStallState.turns, reminded: true, remindedAtTurn: nextStallState.turns },
             messages: [...r.messages, reminder]
           }))
         } else if (stallAction === 'escalate') {
-          const totalTurns = stallEscalationTurns(stallConfig)
           const mergedPause = mergeRoundLimitPause(id, {
-            limit: totalTurns,
+            limit: nextStallState.turns,
             reason: 'stall-escalated',
             pending: snapshotQueue(queue)
           })

@@ -26,8 +26,8 @@ import {
   MAX_STALL_REMIND_AFTER,
   MIN_STALL_ESCALATE_AFTER,
   MIN_STALL_REMIND_AFTER,
-  MIN_SUBSTANTIVE_REPLY_CHARS,
   STALL_REMINDER_NOTICE,
+  STALL_REMINDER_PROMPT_LINE,
   clampStallEscalateAfter,
   clampStallRemindAfter,
   evaluateRoomStall,
@@ -35,6 +35,7 @@ import {
   normalizeRoomStallState,
   recordStallTurn,
   resolveRoomStallConfig,
+  stallEscalationTarget,
   stallEscalationTurns,
   visibleReplyBody
 } from './roomStallReminder'
@@ -507,8 +508,28 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       expect(normalizeRoomStallState({ turns: 0, reminded: false })).toBeUndefined()
       expect(normalizeRoomStallState({ turns: 0, reminded: true })).toBeUndefined()
       expect(normalizeRoomStallState({ turns: -2, reminded: true })).toBeUndefined()
-      expect(normalizeRoomStallState({ turns: 999, reminded: true })).toEqual({ turns: 24, reminded: true })
+      expect(normalizeRoomStallState({ turns: 999, reminded: true })).toEqual({ turns: 36, reminded: true })
       expect(normalizeRoomStallState({ turns: 3.9, reminded: 'yes' })).toEqual({ turns: 3, reminded: false })
+      expect(normalizeRoomStallState({ turns: 10, reminded: true, remindedAtTurn: 8 })).toEqual({
+        turns: 10,
+        reminded: true,
+        remindedAtTurn: 8
+      })
+      expect(normalizeRoomStallState({ turns: 5, reminded: false, remindedAtTurn: 3 })).toEqual({
+        turns: 5,
+        reminded: false
+      })
+    })
+
+    it('anchors escalation a full escalateAfter turns after the reminder fired', () => {
+      const config = { remindAfter: 2, escalateAfter: 3, enabled: true }
+      expect(stallEscalationTarget(undefined, config)).toBe(5)
+      // Thresholds lowered mid-episode when turns was already 9: remind at 9, escalate at 12 (not 10).
+      expect(stallEscalationTarget({ remindedAtTurn: 9 }, config)).toBe(12)
+      expect(evaluateRoomStall({ turns: 9, reminded: false }, config, true)).toBe('remind')
+      expect(evaluateRoomStall({ turns: 10, reminded: true, remindedAtTurn: 9 }, config, true)).toBe('none')
+      expect(evaluateRoomStall({ turns: 11, reminded: true, remindedAtTurn: 9 }, config, true)).toBe('none')
+      expect(evaluateRoomStall({ turns: 12, reminded: true, remindedAtTurn: 9 }, config, true)).toBe('escalate')
     })
   })
 
@@ -555,7 +576,7 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
     it('treats substantive new prose as progress, but a verbatim self-repeat as a stall', () => {
       const longAnalysis =
         'Revenue grew 12% quarter over quarter while churn held at 2.1%, so the cohort looks healthy. @Beta please verify.'
-      expect(visibleReplyBody(longAnalysis, members).length).toBeGreaterThanOrEqual(MIN_SUBSTANTIVE_REPLY_CHARS)
+      expect(visibleReplyBody(longAnalysis, members)).toContain('Revenue grew 12%')
       expect(hasObservableProgress(post(longAnalysis), ctx())).toBe(true)
 
       const prior = post(longAnalysis, { id: 'prev' })
@@ -563,6 +584,91 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       const different =
         'Churn rose to 4.8% in the newest cohort after the pricing change, which needs investigation. @Beta please verify.'
       expect(hasObservableProgress(post(different, { id: 'next' }), ctx([prior]))).toBe(true)
+    })
+
+    it('weights concise CJK and brief factual English turns as substantive without padding', () => {
+      // Short Chinese finding + delegation clause: the delegation clause is dropped, the finding counts.
+      expect(
+        hasObservableProgress(post('已定位到根因：重试循环在 502 响应后没有重置退避计时器。@Beta 请确认修复方案'), ctx())
+      ).toBe(true)
+      expect(hasObservableProgress(post('根因是退避计时器未重置。'), ctx())).toBe(true)
+      expect(hasObservableProgress(post('已定位到根因了。'), ctx())).toBe(true)
+      expect(hasObservableProgress(post('好的，我马上看'), ctx())).toBe(false)
+      expect(hasObservableProgress(post('收到，马上看'), ctx())).toBe(false)
+      // Brief factual English answers (coordinator style).
+      expect(hasObservableProgress(post('Staging is green since 14:02 UTC.'), ctx())).toBe(true)
+      expect(hasObservableProgress(post('Rolled back release v42.'), ctx())).toBe(true)
+      expect(hasObservableProgress(post('step 3 done, tests green'), ctx())).toBe(true)
+      // Short real code diff counts even though prose length is tiny.
+      expect(hasObservableProgress(post('```diff\n-  backoff = 0\n+  backoff = Math.min(backoff * 2, 30_000)\n```'), ctx())).toBe(true)
+      expect(hasObservableProgress(post('- const retries = 0\n+ const retries = 3'), ctx())).toBe(true)
+      // Pure delegation requests carry no information.
+      expect(hasObservableProgress(post('@Beta please look into it'), ctx())).toBe(false)
+      expect(hasObservableProgress(post('@Beta 请确认一下'), ctx())).toBe(false)
+    })
+
+    it('rejects bare word/word tokens, placeholder decisions, and repeated decisions/artifacts/URLs', () => {
+      for (const text of ['@Beta N/A', '@Beta yes/no', '@Beta 24/7', '@Beta input/output looks fine']) {
+        expect(hasObservableProgress(post(text), ctx()), text).toBe(false)
+      }
+      for (const text of [
+        'Decision: keep discussing. @Beta your turn',
+        '结论：继续讨论',
+        'Constraint: none.',
+        'Decision: TBD',
+        'Decision: 待定'
+      ]) {
+        expect(hasObservableProgress(post(text), ctx()), text).toBe(false)
+      }
+      // A real decision, artifact, or URL counts once, then repeating it (by any member) does not.
+      const decision = post('Decision: Use Postgres 16 for the orders table.', { id: 'd1' })
+      expect(hasObservableProgress(decision, ctx())).toBe(true)
+      expect(
+        hasObservableProgress(post('Decision: Use Postgres 16 for the orders table!', { id: 'd2', authorBotId: 'beta' }), ctx([decision]))
+      ).toBe(false)
+
+      const artifact = post('@Beta see notes.md', { id: 'a1' })
+      expect(hasObservableProgress(artifact, ctx())).toBe(true)
+      expect(hasObservableProgress(post('@Beta see notes.md', { id: 'a2' }), ctx([artifact]))).toBe(false)
+
+      const url = post('Spec: https://example.com/spec', { id: 'u1' })
+      expect(hasObservableProgress(url, ctx())).toBe(true)
+      expect(hasObservableProgress(post('Spec: https://example.com/spec', { id: 'u2' }), ctx([url]))).toBe(false)
+    })
+
+    it('ignores zero-width, ZWJ emoji, and lone-surrogate padding', () => {
+      expect(hasObservableProgress(post(`@Beta ${'\u200B'.repeat(80)}`), ctx())).toBe(false)
+      expect(hasObservableProgress(post(`@Beta ${'👨‍👩‍👧‍👦'.repeat(8)}`), ctx())).toBe(false)
+      expect(hasObservableProgress(post(`@Beta ${'\uD800'.repeat(80)}`), ctx())).toBe(false)
+      expect(hasObservableProgress(post(`@Beta ${'\uDC00'.repeat(40)}${'\u200D'.repeat(40)}`), ctx())).toBe(false)
+      // Padding around a trivial ack still does not count.
+      expect(hasObservableProgress(post(`@Beta ${'\u200B'.repeat(60)}ok${'👨‍👩‍👧‍👦'.repeat(6)}`), ctx())).toBe(false)
+    })
+
+    it('detects punctuation/markdown/case variants, near-rephrases, and A-B-A-B alternation as non-progress', () => {
+      const base =
+        'The retry loop never resets its backoff timer after a 502 response from the upstream gateway'
+      expect(hasObservableProgress(post(base, { id: 'v0' }), ctx())).toBe(true)
+      for (const variant of [
+        `${base}.`,
+        `${base}!`,
+        `**${base}**`,
+        base.toUpperCase(),
+        `  ${base}…  `,
+        base.replace('The retry loop', 'Retry loop')
+      ]) {
+        expect(hasObservableProgress(post(variant, { id: 'v1' }), ctx([post(base, { id: 'v0' })])), variant).toBe(false)
+      }
+      // Same-speaker A-B-A-B alternation across >80-char messages is caught by the recent window.
+      const a = `${base} in service alpha during peak traffic windows`
+      const b = 'The connection pool leaks sockets whenever the upstream gateway closes idle keep-alive links early'
+      const history = [
+        post(a, { id: 'a1' }),
+        post(b, { id: 'b1', author: 'Beta', authorBotId: 'beta' }),
+        post(a, { id: 'a2' })
+      ]
+      expect(hasObservableProgress(post(b, { id: 'b2', author: 'Beta', authorBotId: 'beta' }), ctx(history))).toBe(false)
+      expect(hasObservableProgress(post(a, { id: 'a3' }), ctx([...history, post(b, { id: 'b2' })]))).toBe(false)
     })
 
     it('increments on non-progress, resets on progress, and fires remind once before escalate', () => {
@@ -575,13 +681,13 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       expect(evaluateRoomStall(state, config, false)).toBe('none')
       expect(evaluateRoomStall(state, config, true)).toBe('remind')
 
-      state = { ...state!, reminded: true }
+      state = { turns: state!.turns, reminded: true, remindedAtTurn: state!.turns }
       expect(evaluateRoomStall(state, config, true)).toBe('none')
       state = recordStallTurn(state, false)
-      expect(state).toEqual({ turns: 3, reminded: true })
+      expect(state).toEqual({ turns: 3, reminded: true, remindedAtTurn: 2 })
       expect(evaluateRoomStall(state, config, true)).toBe('none')
       state = recordStallTurn(state, false)
-      expect(state).toEqual({ turns: 4, reminded: true })
+      expect(state).toEqual({ turns: 4, reminded: true, remindedAtTurn: 2 })
       expect(evaluateRoomStall(state, config, true)).toBe('escalate')
 
       // Disabled config never fires; progress zeroes the episode.
@@ -701,13 +807,16 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       expect(state.roundLimitPauses['room-stall-remind']?.reason).toBeUndefined()
 
       // The next speaker (turn 3) received the gentle nudge once via the normal context window,
+      // rendered in the English prompt-scaffolding language (never the Chinese diagnostic),
       // while no stall counter, threshold, or field name ever entered any provider prompt.
-      expect(sent[2]!.text).toContain(`[BotArk] ${STALL_REMINDER_NOTICE}`)
+      expect(sent[2]!.text).toContain(`[BotArk] ${STALL_REMINDER_PROMPT_LINE}`)
       for (const msg of sent) {
+        expect(msg.text).not.toContain(STALL_REMINDER_NOTICE)
         expect(msg.text).not.toContain('stallState')
         expect(msg.text).not.toContain('stallRemindAfter')
         expect(msg.text).not.toContain('stallEscalateAfter')
         expect(msg.text).not.toContain('reminded')
+        expect(msg.text).not.toContain('remindedAtTurn')
       }
 
       // Non-blocking: the reminder neither fails open tasks nor enters room memory.
@@ -729,7 +838,7 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       let state = useRooms.getState()
       let room = state.rooms[0]!
       expect(remindersIn(room)).toHaveLength(1)
-      expect(room.stallState).toEqual({ turns: 4, reminded: true })
+      expect(room.stallState).toEqual({ turns: 4, reminded: true, remindedAtTurn: 2 })
       expect(state.roundLimitPauses['room-stall-remind']).toMatchObject({
         reason: 'stall-escalated',
         limit: 4,
@@ -813,6 +922,220 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       expect(settled.rooms[0]?.finalId).toBe(settled.rooms[0]?.messages.at(-1)?.id)
     })
 
+    it('does not remind or pause a 10-turn productive Chinese debugging room (review regression 1)', async () => {
+      const turns = [
+        '已定位到根因：重试循环在 502 响应后没有重置退避计时器。@Beta 请确认修复方案',
+        '确认过了，catch 分支里漏掉了 backoff 归零，建议改成指数退避并加上 30 秒上限。@Alpha 请评估影响面',
+        '影响面仅限支付回调 Worker，订单主链路走的是独立队列，不受影响。@Beta 请补一个回归用例',
+        '回归用例已加：模拟连续三次 502 后第四次成功，断言总耗时小于 60 秒。@Alpha 请复核断言',
+        '断言合理，不过建议再覆盖 429 限流场景，确保 Retry-After 头优先于本地退避。@Beta 请补充',
+        '已补充 429 用例，Retry-After 为 5 秒时首次重试间隔精确等于 5 秒。@Alpha 请看下测试结果',
+        '本地跑完 42 个用例全部通过，覆盖率从 81% 提升到 89%。@Beta 请检查类型和 lint',
+        'tsc 与 eslint 均无报错，改动只涉及 retry.ts 和 retry.test.ts 两个文件。@Alpha 请总结',
+        '结论：修复重试退避未重置问题，新增 502 与 429 回归用例，全量测试通过。@Beta 确认无异议',
+        '[FINAL]\n已修复重试循环在 502 后未重置退避的问题，并补齐 502/429 回归测试，42 项用例全部通过。'
+      ]
+      let index = 0
+      const { sent } = setupRoom({
+        respond: () => turns[index++]!
+      })
+
+      await submitBrief('room-stall-remind', '@Alpha 排查线上支付回调重试风暴')
+
+      expect(sent).toHaveLength(10)
+      const state = useRooms.getState()
+      const room = state.rooms[0]!
+      expect(remindersIn(room)).toHaveLength(0)
+      expect(state.roundLimitPauses['room-stall-remind']).toBeUndefined()
+      expect(room.stallState).toBeUndefined()
+      expect(room.finalId).toBe(room.messages.at(-1)?.id)
+    })
+
+    it('does not pause a concise English technical room (43-67 char turns, review regression 2)', async () => {
+      const turns = [
+        'Trace shows p99 spike starts at 14:02 UTC right after deploy v42.',
+        'Confirmed: v42 raised pool acquire timeout from 2s to 30s in prod.',
+        'Rolled back release v42; p99 dropped back under 180ms within 3 min.',
+        'Staging is green since 14:02 UTC with the old pool config restored.',
+        'step 1 done, tests green across api, worker, and billing suites.',
+        'Root cause: missing upper bound on acquire timeout in pool.ts line 88.',
+        'Patched pool.ts to cap acquire timeout at 5s and log slow checkouts.',
+        'step 2 done, tests green including new slow-checkout regression case.',
+        '[FINAL]\nRolled back v42, capped pool acquire timeout at 5s, all suites green.'
+      ]
+      let index = 0
+      const { sent } = setupRoom({
+        respond: (msg) => {
+          const line = turns[index++]!
+          if (line.startsWith('[FINAL]')) return line
+          return `${line} @${msg.accountId === 'acc_alpha' ? 'Beta' : 'Alpha'}`
+        }
+      })
+      await submitBrief('room-stall-remind', '@Alpha investigate the latency spike')
+      expect(sent).toHaveLength(9)
+      const state = useRooms.getState()
+      expect(remindersIn(state.rooms[0])).toHaveLength(0)
+      expect(state.roundLimitPauses['room-stall-remind']).toBeUndefined()
+      expect(state.rooms[0]?.finalId).toBe(state.rooms[0]?.messages.at(-1)?.id)
+    })
+
+    it('does not pause a coordinator room whose workers give brief factual answers (review regression 2)', async () => {
+      const workerAnswers = [
+        'Staging is green since 14:02 UTC.',
+        'Rolled back release v42.',
+        'Cache hit ratio recovered to 96.4%.',
+        'No 5xx errors in the last 15 minutes.'
+      ]
+      let coordTurn = 0
+      let workerTurn = 0
+      setupRoom({
+        roster: COORD_ROSTER,
+        room: { coordinatorId: 'coord', maxRelayHops: 2, maxRevisitsPerMember: 5 },
+        respond: (msg) => {
+          if (msg.accountId === 'acc_coord') {
+            coordTurn++
+            if (coordTurn === 1) return '@Worker1 check staging'
+            if (coordTurn === 2) return '@Worker2 confirm rollback'
+            if (coordTurn === 3) return '@Worker1 check cache'
+            if (coordTurn === 4) return '@Worker2 check error rate'
+            return '[FINAL]\nIncident resolved: staging green, v42 rolled back, cache at 96.4%, zero 5xx.'
+          }
+          return workerAnswers[workerTurn++]!
+        }
+      })
+      await submitBrief('room-stall-remind', 'Verify staging recovery')
+      const state = useRooms.getState()
+      expect(remindersIn(state.rooms[0])).toHaveLength(0)
+      expect(state.roundLimitPauses['room-stall-remind']).toBeUndefined()
+      expect(state.rooms[0]?.finalId).toBe(state.rooms[0]?.messages.at(-1)?.id)
+    })
+
+    it('counts short real code diffs as progress (review regression 3)', async () => {
+      const turns = [
+        '```diff\n-  backoff = 0\n+  backoff = Math.min(backoff * 2, 30_000)\n```\n@Beta please review',
+        '```diff\n-  if (status === 502) retry()\n+  if (status === 502 || status === 429) retry()\n```\n@Alpha looks good?',
+        '- const TIMEOUT = 0\n+ const TIMEOUT = 5_000\n@Beta check this',
+        '[FINAL]\nThree diffs reviewed and merged.'
+      ]
+      let index = 0
+      const { sent } = setupRoom({
+        room: { stallRemindAfter: 2, stallEscalateAfter: 1 },
+        respond: () => turns[index++]!
+      })
+      await submitBrief('room-stall-remind', '@Alpha draft the retry fix')
+      expect(sent).toHaveLength(4)
+      const state = useRooms.getState()
+      expect(remindersIn(state.rooms[0])).toHaveLength(0)
+      expect(state.roundLimitPauses['room-stall-remind']).toBeUndefined()
+    })
+
+    it('reminds then escalates a coordinator room repeating placeholder decisions, notes.md, and ZWJ emoji (review regression 4)', async () => {
+      const filler = [
+        'Decision: keep discussing. @Worker1 your turn',
+        '@Coord see notes.md',
+        `Decision: keep discussing. @Worker2 your turn ${'👨‍👩‍👧‍👦'.repeat(8)}`,
+        '结论：继续讨论',
+        'Constraint: none.'
+      ]
+      let n = 0
+      const { sent } = setupRoom({
+        roster: COORD_ROSTER,
+        room: { coordinatorId: 'coord', stallRemindAfter: 2, stallEscalateAfter: 2, maxRelayHops: 2, maxRevisitsPerMember: 10 },
+        respond: (msg) => {
+          n++
+          if (msg.accountId === 'acc_coord') return n % 4 === 1 ? filler[0]! : filler[2]!
+          return n % 4 === 2 ? filler[1]! : filler[3 + (n % 2)]!
+        }
+      })
+      await submitBrief('room-stall-remind', 'Decide on the rollout')
+      const state = useRooms.getState()
+      expect(sent.length).toBeLessThan(24)
+      expect(remindersIn(state.rooms[0])).toHaveLength(1)
+      expect(state.roundLimitPauses['room-stall-remind']).toMatchObject({ reason: 'stall-escalated' })
+    })
+
+    it('stalls a room trading bare word/word replies like N/A, yes/no, and 24/7 (review regression 5)', async () => {
+      const replies = ['@Beta N/A', '@Alpha yes/no', '@Beta 24/7', '@Alpha input/output looks fine']
+      let n = 0
+      const { sent } = setupRoom({
+        room: { stallRemindAfter: 2, stallEscalateAfter: 2 },
+        respond: () => replies[n++ % replies.length]!
+      })
+      await submitBrief('room-stall-remind', '@Alpha start')
+      expect(sent).toHaveLength(4)
+      const state = useRooms.getState()
+      expect(remindersIn(state.rooms[0])).toHaveLength(1)
+      expect(state.roundLimitPauses['room-stall-remind']).toMatchObject({ reason: 'stall-escalated', limit: 4 })
+    })
+
+    it('stalls >80-char circular ping-pong with punctuation/markdown/case variants and A-B-A-B alternation (review regression 7)', async () => {
+      const a =
+        'The retry loop never resets its backoff timer after a 502 response from the upstream gateway during peak traffic'
+      const b =
+        'The connection pool leaks idle sockets whenever the upstream gateway closes keep-alive links before the timeout'
+      const decorate = (text: string, n: number) => {
+        const mode = n % 4
+        if (mode === 0) return `${text}.`
+        if (mode === 1) return `**${text.toUpperCase()}**!`
+        if (mode === 2) return `${text}…`
+        return text
+      }
+      let n = 0
+      const { sent } = setupRoom({
+        room: { stallRemindAfter: 2, stallEscalateAfter: 2 },
+        respond: (msg) => {
+          n++
+          const base = msg.accountId === 'acc_alpha' ? a : b
+          return `${decorate(base, n)} @${msg.accountId === 'acc_alpha' ? 'Beta' : 'Alpha'}`
+        }
+      })
+      await submitBrief('room-stall-remind', '@Alpha start')
+      // First A and first B are novel (progress); their decorated repeats stall: remind at turn 4, escalate at turn 6.
+      expect(sent).toHaveLength(6)
+      const state = useRooms.getState()
+      expect(remindersIn(state.rooms[0])).toHaveLength(1)
+      expect(state.roundLimitPauses['room-stall-remind']).toMatchObject({ reason: 'stall-escalated', limit: 4 })
+    })
+
+    it('honors a full escalateAfter window when thresholds are lowered mid-episode', async () => {
+      let finish = false
+      const { sent } = setupRoom({
+        room: { stallRemindAfter: 12, stallEscalateAfter: 3 },
+        respond: (msg, n) => (finish ? '[FINAL]\nDone' : pingPong(msg, n))
+      })
+      // Seed an episode that already has 5 non-progress turns without a reminder.
+      useRooms.setState((s) => ({
+        rooms: s.rooms.map((r) => ({ ...r, stallState: { turns: 5, reminded: false } }))
+      }))
+      // Lower remindAfter to 2: turn 1 reminds at turns=6, so escalation must wait until turns=9 (turn 4).
+      updateRoomConfig('room-stall-remind', { stallRemindAfter: 2 })
+      await submitBrief('room-stall-remind', '@Alpha start')
+      // submitBrief resets stallState on human brief, so deliver via outbox to keep the seeded episode.
+      expect(sent.length).toBeGreaterThan(0)
+
+      sent.length = 0
+      useRooms.setState((s) => ({
+        rooms: s.rooms.map((r) => ({ ...r, finalId: undefined, stallState: { turns: 5, reminded: false } })),
+        roundLimitPauses: {}
+      }))
+      const triggerId = useRooms.getState().rooms[0]!.messages[0]!.id
+      await useOutboxStore.getState().enqueue({
+        id: 'out_lower',
+        target: { kind: 'room-member', roomId: 'room-stall-remind', memberBotId: 'alpha', accountId: 'acc_alpha' },
+        text: 'continue',
+        roomTriggerId: triggerId,
+        roomRoundBudget: 10
+      })
+      const { deliverQueuedRoomMemberTurn } = await import('./roomStore')
+      await deliverQueuedRoomMemberTurn(useOutboxStore.getState().queues['room:room-stall-remind:alpha']!.items[0]!)
+      // Turns 6 (remind), 7, 8, 9 (escalate) => 4 model calls, not 2.
+      expect(sent).toHaveLength(4)
+      const state = useRooms.getState()
+      expect(state.rooms[0]?.stallState).toEqual({ turns: 9, reminded: true, remindedAtTurn: 6 })
+      expect(state.roundLimitPauses['room-stall-remind']).toMatchObject({ reason: 'stall-escalated', limit: 9 })
+      expect(finish).toBe(false)
+    })
+
     it('leaves manual rooms completely unaffected', async () => {
       const { sent } = setupRoom({
         room: { mode: 'manual', stallRemindAfter: 2, stallEscalateAfter: 1 },
@@ -861,7 +1184,7 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       })
       const room = useRooms.getState().rooms[0]!
       const prompt = turnPrompt(room, room.members[0]!)
-      for (const forbidden of ['stallState', 'stallRemindAfter', 'stallEscalateAfter', 'reminded']) {
+      for (const forbidden of ['stallState', 'stallRemindAfter', 'stallEscalateAfter', 'reminded', 'remindedAtTurn']) {
         expect(prompt).not.toContain(forbidden)
       }
 
@@ -1114,6 +1437,18 @@ describe('Stall reminder and escalation pause for autonomous rooms (#330)', () =
       })
       await renderInspector()
       expect(findByTestId(container, 'room-stall-settings')).toBeUndefined()
+    })
+
+    it('clamps the inspector idle-turn badge when thresholds are lowered below the current count', async () => {
+      setupRoom({
+        room: { stallRemindAfter: 2, stallEscalateAfter: 1, stallState: { turns: 10, reminded: true, remindedAtTurn: 2 } },
+        respond: () => 'ok'
+      })
+      root = createRoot(container as unknown as Element)
+      await act(async () => {
+        root!.render(createElement(RoomInspectorPanel, { room: useRooms.getState().rooms[0]! }))
+      })
+      expect(findByTestId(container, 'room-inspector-stall-turns')?.textContent).toBe('Idle turns 3/3')
     })
   })
 

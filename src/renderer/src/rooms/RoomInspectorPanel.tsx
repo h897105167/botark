@@ -40,7 +40,7 @@ import {
   MIN_STALL_ESCALATE_AFTER,
   MIN_STALL_REMIND_AFTER,
   resolveRoomStallConfig,
-  stallEscalationTurns
+  stallEscalationTarget
 } from './roomStallReminder'
 import { RoomAvatarCluster } from './RoomAvatarCluster'
 import { collectOnlineBotIds, memberLiveStatusText } from './RoomGoalStrip'
@@ -325,17 +325,20 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
                         <span className="text-[11.5px] font-medium text-ink-secondary">
                           {t('Stall reminder')}
                         </span>
-                        {stallConfig.enabled && (stallTurns > 0 || stallPaused) && (
-                          <span
-                            data-testid="room-inspector-stall-turns"
-                            className="text-[10.5px] text-ink-muted tabular-nums"
-                          >
-                            {t('Idle turns {count}/{max}', {
-                              count: stallTurns,
-                              max: stallEscalationTurns(stallConfig)
-                            })}
-                          </span>
-                        )}
+                        {stallConfig.enabled && (stallTurns > 0 || stallPaused) && (() => {
+                          const stallTarget = stallEscalationTarget(room.stallState, stallConfig)
+                          return (
+                            <span
+                              data-testid="room-inspector-stall-turns"
+                              className="text-[10.5px] text-ink-muted tabular-nums"
+                            >
+                              {t('Idle turns {count}/{max}', {
+                                count: Math.min(stallTurns, stallTarget),
+                                max: stallTarget
+                              })}
+                            </span>
+                          )
+                        })()}
                       </div>
                       <p className="text-[11px] leading-[15px] text-ink-muted">
                         {t('Nudge autonomous rooms that stop making progress, then pause for your review.')}

@@ -9,7 +9,7 @@ vi.mock('electron', async () => {
 import { adapterRegistry } from '@adapters/registry'
 import type { AdapterListener, OutgoingMessage, PlatformAdapter } from '@adapters/types'
 import { desktopNotice } from '@/lib/desktopCopy'
-import { STALL_REMINDER_NOTICE } from '@/rooms/roomStallReminder'
+import { STALL_REMINDER_NOTICE, STALL_REMINDER_PROMPT_LINE } from '@/rooms/roomStallReminder'
 import {
   addRoom,
   continueRoom,
@@ -147,19 +147,21 @@ describe('Issue #330 E2E: stall reminder and escalation pause in autonomous room
     const pausedState = useRooms.getState()
     const pausedRoom = pausedState.rooms[0]!
     expect(pausedState.roundLimitPauses[room.id]).toMatchObject({ reason: 'stall-escalated', limit: 4 })
-    expect(pausedRoom.stallState).toEqual({ turns: 4, reminded: true })
+    expect(pausedRoom.stallState).toEqual({ turns: 4, reminded: true, remindedAtTurn: 2 })
     expect(pausedRoom.messages.filter((m) => m.stallReminder)).toHaveLength(1)
     expect(desktopNotice(pausedState.errors[room.id])).toBe(
       'Room stalled (4 turns without progress). Still awaiting: @Alpha'
     )
 
-    // Every provider prompt is free of stall counters/thresholds; turn 3 saw the single gentle nudge.
+    // Every provider prompt is free of stall counters/thresholds and of the Chinese diagnostic;
+    // turn 3 saw the single gentle nudge in the English prompt-scaffolding language.
     for (const prompt of [...alpha.prompts, ...beta.prompts]) {
       expect(prompt.text).not.toContain('stallState')
       expect(prompt.text).not.toContain('stallRemindAfter')
       expect(prompt.text).not.toContain('stallEscalateAfter')
+      expect(prompt.text).not.toContain(STALL_REMINDER_NOTICE)
     }
-    expect(alpha.prompts[1]!.text).toContain(`[BotArk] ${STALL_REMINDER_NOTICE}`)
+    expect(alpha.prompts[1]!.text).toContain(`[BotArk] ${STALL_REMINDER_PROMPT_LINE}`)
 
     // Mobile snapshot carries the pause error but never leaks internal stall counters or settings.
     const snap = createMobileSnapshotBuilder()(undefined, {})
@@ -175,7 +177,7 @@ describe('Issue #330 E2E: stall reminder and escalation pause in autonomous room
     expect(useRooms.getState().rooms[0]).toMatchObject({
       stallRemindAfter: 2,
       stallEscalateAfter: 2,
-      stallState: { turns: 4, reminded: true }
+      stallState: { turns: 4, reminded: true, remindedAtTurn: 2 }
     })
 
     await useOutboxStore.getState().enqueue({
