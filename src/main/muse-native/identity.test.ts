@@ -52,6 +52,53 @@ describe('Muse virtual avatar & identity extraction', () => {
     expect(identity.avatarIssue).toBeUndefined()
   })
 
+  it.each([401, 403])('reports denied instead of size when the 512px WebP retry fails with HTTP %i', async (status) => {
+    const requestBinary = vi.fn()
+      .mockResolvedValueOnce({ truncated: true })
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { status }))
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { avatar: { image: { light: '/api/gadget/identity/avatar' } } } : {},
+      requestBinary
+    }
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    const avatarCalls = requestBinary.mock.calls.filter((call) => call[0] === 'gadget.identity.avatar')
+    expect(avatarCalls).toHaveLength(2)
+    expect(avatarCalls[1]?.[1]).toMatchObject({ size: '512', format: 'webp' })
+    expect(identity.avatarDataUrl).toBeUndefined()
+    expect(identity.avatarIssue).toBe('denied')
+  })
+
+  it('keeps denied when a later appearance fails with a size or generic download error', async () => {
+    const requestBinary = vi.fn()
+      .mockResolvedValueOnce({ truncated: true })
+      .mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 }))
+      .mockResolvedValueOnce({ truncated: true })
+      .mockRejectedValueOnce(new Error('socket closed'))
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { avatar: { image: { light: '/api/gadget/identity/avatar', dark: '/api/gadget/identity/avatar' } } } : {},
+      requestBinary
+    }
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    const avatarCalls = requestBinary.mock.calls.filter((call) => call[0] === 'gadget.identity.avatar')
+    expect(avatarCalls).toHaveLength(4)
+    expect(identity.avatarIssue).toBe('denied')
+  })
+
+  it('still reports download when the WebP retry fails without an auth status', async () => {
+    const requestBinary = vi.fn()
+      .mockResolvedValueOnce({ truncated: true })
+      .mockRejectedValueOnce(new Error('timeout'))
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { avatar: { image: { light: '/api/gadget/identity/avatar' } } } : {},
+      requestBinary
+    }
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    expect(identity.avatarIssue).toBe('download')
+  })
+
   it('downloads the Muse Gadget still through its authenticated Noise endpoint', async () => {
     const binaryCalls: Array<{ method: string; params: Record<string, unknown> }> = []
     const gateway = {

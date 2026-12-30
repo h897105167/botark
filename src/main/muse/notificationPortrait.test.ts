@@ -39,6 +39,21 @@ describe('Muse browser notification portraits', () => {
     expect(window.Notification).toBe(MockNotification)
   })
 
+  it('defines the substituted icon as writable and configurable', () => {
+    const { window } = createPage()
+    const item = new window.Notification('Approval', Object.freeze({ tag: 'hatch_pending_approval', icon: source }))
+    expect(Object.getOwnPropertyDescriptor(item.options, 'icon')).toEqual({
+      value: portrait,
+      enumerable: true,
+      writable: true,
+      configurable: true
+    })
+    item.options.icon = 'data:image/png;base64,BBBB'
+    expect(item.options.icon).toBe('data:image/png;base64,BBBB')
+    expect(delete item.options.icon).toBe(true)
+    expect(item.options.icon).toBe(source)
+  })
+
   it('covers related avatar URLs without changing text-only, unrelated or off-origin notices', () => {
     const { window } = createPage()
     expect(new window.Notification('A', { tag: 'hatch_message', icon: '/api/avatar/32' }).options.icon).toBe(portrait)

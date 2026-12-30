@@ -30,7 +30,9 @@ export function portraitScript(portrait: string | null): string {
           const avatar = /^hatch_/.test(tag) && /(?:^|[/?&=_-])avatar(?:[/?&=_.-]|$)/i.test(options.icon)
           if (approval || samePortrait || avatar) {
             if (approval) state.source = options.icon
-            args[1] = Object.create(options, { icon: { value: state.image, enumerable: true } })
+            args[1] = Object.create(options, {
+              icon: { value: state.image, enumerable: true, writable: true, configurable: true }
+            })
           }
         }
         return Reflect.construct(target, args, newTarget)

@@ -166,7 +166,8 @@ export async function fetchMuseIdentitySnapshot(
   let avatarIssue: MuseIdentityView['avatarIssue']
   const reportFailure = (error: unknown, stage: 'identity' | 'download') => {
     const status = asObj(error)?.['status']
-    avatarIssue = status === 401 || status === 403 ? 'denied' : stage
+    if (status === 401 || status === 403) avatarIssue = 'denied'
+    else if (avatarIssue !== 'denied') avatarIssue = stage
     return null
   }
   const [idRaw, onboardRaw, peersRaw, identityMdRaw, gadgetIdentityRaw] = await Promise.all([
@@ -210,18 +211,17 @@ export async function fetchMuseIdentitySnapshot(
       try {
         let image = await gateway.requestBinary('gadget.identity.avatar', request, 30_000, MAX_AVATAR_BYTES)
         if (image.truncated || image.body.byteLength > MAX_AVATAR_BYTES) {
-          avatarIssue = 'size'
           image = await gateway.requestBinary('gadget.identity.avatar', { ...request, size: '512', format: 'webp' }, 30_000, MAX_AVATAR_BYTES)
         }
         if (image.truncated || image.body.byteLength > MAX_AVATAR_BYTES) {
-          avatarIssue = 'size'
+          if (avatarIssue !== 'denied') avatarIssue = 'size'
           continue
         }
         avatarDataUrl = bytesToImageDataUrl(image.body, image.contentType, 'muse-avatar')
         if (avatarDataUrl) break
-        avatarIssue = 'format'
+        if (avatarIssue !== 'denied') avatarIssue = 'format'
       } catch (error) {
-        if (avatarIssue !== 'size') reportFailure(error, 'download')
+        reportFailure(error, 'download')
       }
     }
   }
