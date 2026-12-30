@@ -113,6 +113,7 @@ module.exports = {
     artifactName: '${productName}-Portable-${version}-${arch}.${ext}'
   },
   nsis: {
+    include: 'build/installer.nsh',
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,

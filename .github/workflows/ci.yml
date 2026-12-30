@@ -96,6 +96,19 @@ jobs:
       - run: npx electron-vite build
       - name: Build installers (no publish)
         run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never
+      - name: Verify the Windows notification icon after installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item 'release/BotArk-Setup-*-x64.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'BotArk notification test'
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /currentuser /D=$dest" -Wait -PassThru -WindowStyle Hidden
+          if ($install.ExitCode -ne 0) { throw 'Silent installation failed' }
+          $key = 'HKCU:\Software\Classes\AppUserModelId\com.qybaihe.botark'
+          $expected = Join-Path $dest 'resources\icon.png'
+          $actual = Get-ItemProperty -LiteralPath $key
+          if ($actual.IconUri -ne $expected -or $actual.DisplayName -ne 'BotArk') { throw 'Unexpected toast registration' }
+          if ((Get-FileHash $expected).Hash -ne (Get-FileHash 'build/icon.png').Hash) { throw 'Icon mismatch' }
       - name: Check the auto-update manifest exists
         shell: bash
         run: |
