@@ -33,6 +33,15 @@ function liveWindow<W extends IpcWindowLike>(getWindow: IpcWindowGetter<W>): W |
   return win
 }
 
+/** Read `sender` / `senderFrame` defensively: a throwing getter or Proxy must fail closed, never propagate. */
+function readSenderFields(event: IpcSenderEventLike): { sender: unknown; senderFrame: unknown } | null {
+  try {
+    return { sender: event.sender, senderFrame: event.senderFrame }
+  } catch {
+    return null
+  }
+}
+
 function validatedWindowFor<W extends IpcWindowLike>(
   event: IpcSenderEventLike | null | undefined,
   getWindow: IpcWindowGetter<W>
@@ -41,8 +50,10 @@ function validatedWindowFor<W extends IpcWindowLike>(
   const win = liveWindow(getWindow)
   if (!win) return null
   const contents = win.webContents
-  if (event.sender !== contents) return null
-  if (!event.senderFrame || event.senderFrame !== contents.mainFrame) return null
+  const fields = readSenderFields(event)
+  if (!fields) return null
+  if (fields.sender !== contents) return null
+  if (!fields.senderFrame || fields.senderFrame !== contents.mainFrame) return null
   return win
 }
 
@@ -75,9 +86,13 @@ export function attachedWindowGetter<W extends IpcWindowLike>(
 ): (event: IpcSenderEventLike | null | undefined) => W | null {
   return (event) => {
     if (!event || typeof event !== 'object') return null
-    const senderId = (event.sender as { id?: unknown } | null | undefined)?.id
-    if (typeof senderId !== 'number') return null
-    return registry.get(senderId) ?? null
+    try {
+      const senderId = (event.sender as { id?: unknown } | null | undefined)?.id
+      if (typeof senderId !== 'number') return null
+      return registry.get(senderId) ?? null
+    } catch {
+      return null
+    }
   }
 }
 

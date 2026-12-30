@@ -110,6 +110,36 @@ describe('ipcSenderGuard: isPrimaryWindowSender / assertPrimaryWindowSender', ()
     const win = { isDestroyed: () => false, webContents }
     expect(isPrimaryWindowSender({ sender: webContents, senderFrame: mainFrame }, () => win)).toBe(true)
   })
+
+  it('normalizes throwing getters and Proxies on event.sender / event.senderFrame to Desktop window required', () => {
+    const { win, webContents, mainFrame } = makeWindow(3)
+    const throwingSender = Object.defineProperty({ senderFrame: mainFrame }, 'sender', {
+      get() {
+        throw new TypeError('Object has been destroyed')
+      }
+    })
+    const throwingFrame = Object.defineProperty({ sender: webContents }, 'senderFrame', {
+      get() {
+        throw new TypeError('frame disposed')
+      }
+    })
+    const throwingProxy = new Proxy(
+      {},
+      {
+        get() {
+          throw new TypeError('proxy trap')
+        }
+      }
+    )
+    for (const [label, event] of [
+      ['throwing sender getter', throwingSender],
+      ['throwing senderFrame getter', throwingFrame],
+      ['throwing Proxy', throwingProxy]
+    ] as const) {
+      expect(isPrimaryWindowSender(event, () => win), label).toBe(false)
+      expect(() => assertPrimaryWindowSender(event, () => win), label).toThrow(DESKTOP_WINDOW_REQUIRED_MESSAGE)
+    }
+  })
 })
 
 describe('ipcSenderGuard: attached-window registry', () => {
@@ -150,5 +180,27 @@ describe('ipcSenderGuard: attached-window registry', () => {
     registry.delete(primary.webContents.id)
     expect(isAttachedWindowSender(event, registry)).toBe(false)
     expect(() => assertAttachedWindowSender(event, registry)).toThrow(DESKTOP_WINDOW_REQUIRED_MESSAGE)
+  })
+
+  it('normalizes throwing getters and Proxies on event.sender / sender.id to Desktop window required', () => {
+    const primary = makeWindow(9)
+    const registry = new Map<number, typeof primary.win>([[primary.webContents.id, primary.win]])
+    const throwingSender = Object.defineProperty({ senderFrame: primary.mainFrame }, 'sender', {
+      get() {
+        throw new TypeError('destroyed')
+      }
+    })
+    const throwingId = new Proxy(
+      {},
+      {
+        get() {
+          throw new TypeError('id trap')
+        }
+      }
+    )
+    for (const event of [throwingSender, { sender: throwingId, senderFrame: primary.mainFrame }]) {
+      expect(isAttachedWindowSender(event, registry)).toBe(false)
+      expect(() => assertAttachedWindowSender(event, registry)).toThrow(DESKTOP_WINDOW_REQUIRED_MESSAGE)
+    }
   })
 })
