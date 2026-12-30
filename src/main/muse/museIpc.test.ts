@@ -127,4 +127,55 @@ describe('museIpc testPlatformConnectivity sender guard', () => {
     await expect(invokeConnectivity(event)).rejects.toThrow('Desktop window required')
     expect(probeAccountPlatformConnectivityDeduped).not.toHaveBeenCalled()
   })
+
+  it('guards proxy, proxy-pool, external-open, and session-manager handlers with zero side effects', async () => {
+    const proxy = await import('./accountProxy')
+    const { shell } = await import('electron')
+    const invalidEvents: Array<[string, unknown]> = [
+      ['foreign sender', { sender: { id: 999 }, senderFrame: mainFrame }],
+      ['spoofed sender id', { sender: { id: webContents.id }, senderFrame: mainFrame }],
+      ['subframe', { sender: webContents, senderFrame: { id: 'sub' } }],
+      ['null senderFrame', { sender: webContents, senderFrame: null }],
+      ['undefined event', undefined]
+    ]
+    const calls: Array<[string, unknown[]]> = [
+      [MUSE_CHANNELS.getProxy, ['acc-1']],
+      [MUSE_CHANNELS.testProxy, ['acc-1', { mode: 'http', host: '127.0.0.1', port: 8080 }]],
+      [MUSE_CHANNELS.listProxyPool, []],
+      [MUSE_CHANNELS.testProxyPool, [undefined]],
+      [MUSE_CHANNELS.importProxyPool, ['127.0.0.1:8080', 'http']],
+      [MUSE_CHANNELS.removeProxyPoolItem, ['id-1']],
+      [MUSE_CHANNELS.clearProxyPool, []],
+      [MUSE_CHANNELS.openExternal, ['https://muse.ai/']],
+      [MUSE_CHANNELS.openHttps, ['https://example.com/']],
+      [MUSE_CHANNELS.setProxy, ['acc-1', { mode: 'direct' }]],
+      [MUSE_CHANNELS.status, ['acc-1']],
+      [MUSE_CHANNELS.rpc, [{ accountId: 'acc-1', method: 'ping' }]]
+    ]
+    for (const [label, event] of invalidEvents) {
+      for (const [channel, args] of calls) {
+        const handler = handlers.get(channel)
+        expect(handler, channel).toBeDefined()
+        await expect(Promise.resolve().then(() => handler!(event, ...args)), `${label} -> ${channel}`).rejects.toThrow(
+          'Desktop window required'
+        )
+      }
+    }
+    expect(proxy.getProxyView).not.toHaveBeenCalled()
+    expect(proxy.testAccountProxy).not.toHaveBeenCalled()
+    expect(proxy.listProxyPool).not.toHaveBeenCalled()
+    expect(proxy.testProxyPoolItems).not.toHaveBeenCalled()
+    expect(proxy.importProxyPool).not.toHaveBeenCalled()
+    expect(proxy.removeProxyPoolItem).not.toHaveBeenCalled()
+    expect(proxy.clearProxyPool).not.toHaveBeenCalled()
+    expect(proxy.saveProxyConfig).not.toHaveBeenCalled()
+    expect(shell.openExternal).not.toHaveBeenCalled()
+
+    const valid = { sender: webContents, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent
+    vi.mocked(proxy.testAccountProxy).mockResolvedValueOnce({ ok: true } as never)
+    await expect(Promise.resolve().then(() => handlers.get(MUSE_CHANNELS.testProxy)!(valid, 'acc-1'))).resolves.toEqual({
+      ok: true
+    })
+    expect(proxy.testAccountProxy).toHaveBeenCalledWith('acc-1', undefined)
+  })
 })

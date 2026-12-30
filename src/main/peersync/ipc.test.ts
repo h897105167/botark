@@ -29,7 +29,7 @@ beforeEach(async () => {
   fixture.directory = mkdtempSync(join(tmpdir(), 'peersync-ipc-'))
   const ipc = await import('./ipc')
   stopPeerSync = ipc.stopPeerSync
-  ipc.registerPeerSyncIpc()
+  ipc.registerPeerSyncIpc(() => (fixture.windows[0] ?? null) as never)
 })
 
 afterEach(async () => {
@@ -54,6 +54,23 @@ it('rejects a sender that is not the desktop window main frame', async () => {
   await expect(fixture.handle.get(PEER_SYNC_CHANNELS.listIsolatedBots)!({ sender, senderFrame: {} })).rejects.toThrow(
     'Desktop window required'
   )
+})
+
+it('rejects a secondary BrowserWindow main frame even when it is a live Electron window', async () => {
+  const primaryFrame = {}
+  const secondaryFrame = {}
+  const primaryContents = { mainFrame: primaryFrame, send: () => undefined, isDestroyed: () => false }
+  const secondaryContents = { mainFrame: secondaryFrame, send: () => undefined, isDestroyed: () => false }
+  fixture.windows = [
+    { isDestroyed: () => false, webContents: primaryContents },
+    { isDestroyed: () => false, webContents: secondaryContents }
+  ]
+  await expect(
+    fixture.handle.get(PEER_SYNC_CHANNELS.getState)!({ sender: secondaryContents, senderFrame: secondaryFrame })
+  ).rejects.toThrow('Desktop window required')
+  await expect(
+    fixture.handle.get(PEER_SYNC_CHANNELS.getState)!({ sender: primaryContents, senderFrame: primaryFrame })
+  ).resolves.toMatchObject({ running: false })
 })
 
 it('rejects a malformed DM cancellation', async () => {

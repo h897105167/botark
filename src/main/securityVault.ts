@@ -12,7 +12,7 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, ipcMain, safeStorage } from 'electron'
+import { app, ipcMain, safeStorage, type BrowserWindow } from 'electron'
 import { PROMPT_TEMPLATES_FILE } from '@shared/promptTemplates'
 import { createMutex } from '@shared/proxyPool'
 import {
@@ -24,6 +24,7 @@ import {
   type VaultStatusRequest
 } from '@shared/ipc'
 import { readJsonFile, writeJsonAtomicAsync } from './jsonFile'
+import { assertPrimaryWindowSender } from './ipcSenderGuard'
 import { getProxyView, ProxyConfigUnreadableError } from './muse/accountProxy'
 import { nativeDisplayCopy } from './nativeDisplayCopy'
 import {
@@ -475,40 +476,46 @@ export async function getSecurityVaultStatus(
 
 let registered = false
 
-export function registerVaultIpc(): void {
+export function registerVaultIpc(getWindow: () => BrowserWindow | null): void {
   if (registered) return
   registered = true
 
-  ipcMain.handle(VAULT_CHANNELS.status, async (_event, request: unknown) => {
+  ipcMain.handle(VAULT_CHANNELS.status, async (event, request: unknown) => {
+    assertPrimaryWindowSender(event, getWindow)
     const req =
       request && typeof request === 'object' ? (request as VaultStatusRequest) : {}
     return getSecurityVaultStatus(req)
   })
 
-  ipcMain.handle(VAULT_CHANNELS.getSecret, async (_event, key: unknown) => {
+  ipcMain.handle(VAULT_CHANNELS.getSecret, async (event, key: unknown) => {
+    assertPrimaryWindowSender(event, getWindow)
     if (typeof key !== 'string') throw new TypeError('Vault key required')
     return getVaultSecret(validatePublicKey(key))
   })
 
-  ipcMain.handle(VAULT_CHANNELS.setSecret, async (_event, key: unknown, value: unknown) => {
+  ipcMain.handle(VAULT_CHANNELS.setSecret, async (event, key: unknown, value: unknown) => {
+    assertPrimaryWindowSender(event, getWindow)
     if (typeof key !== 'string' || typeof value !== 'string') {
       throw new TypeError('Vault key and string value required')
     }
     return setVaultSecret(validatePublicKey(key), value)
   })
 
-  ipcMain.handle(VAULT_CHANNELS.deleteSecret, async (_event, key: unknown) => {
+  ipcMain.handle(VAULT_CHANNELS.deleteSecret, async (event, key: unknown) => {
+    assertPrimaryWindowSender(event, getWindow)
     if (typeof key !== 'string') throw new TypeError('Vault key required')
     await deleteVaultSecret(validatePublicKey(key))
     return { ok: true as const }
   })
 
-  ipcMain.handle(VAULT_CHANNELS.clearAll, async () => {
+  ipcMain.handle(VAULT_CHANNELS.clearAll, async (event) => {
+    assertPrimaryWindowSender(event, getWindow)
     await clearPublicVaultSecrets()
     return { ok: true as const }
   })
 
-  ipcMain.handle(VAULT_CHANNELS.hardenPermissions, async () => {
+  ipcMain.handle(VAULT_CHANNELS.hardenPermissions, async (event) => {
+    assertPrimaryWindowSender(event, getWindow)
     const repaired = hardenVaultFilePermissions()
     const status = await getSecurityVaultStatus()
     return { repaired, status }
