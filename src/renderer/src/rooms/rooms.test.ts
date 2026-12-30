@@ -10,6 +10,7 @@ import { mentions, roomMarkdown, roomMediaPreview, splitMentionSegments, stripFi
 import {
   addMemberToRoom,
   clearRoomTranscript,
+  continueRoom,
   deleteRoom,
   flushRoomPersistence,
   isViewingRoom,
@@ -818,6 +819,10 @@ it('delivers the exact assigning post and brief after a long queue', async () =>
     return turn === 22 ? '[FINAL]\nComplete' : 'Progress'
   }, 24, roster)
   await submitBrief('room', brief, { references: [{ label: 'source', text: excerpt }] })
+  // Default stall escalation pauses a long run of content-free "Progress" turns; continue to finish all 23.
+  while (useRooms.getState().roundLimitPauses['room']) {
+    await continueRoom('room')
+  }
   expect(calls).toHaveLength(23)
   expect(calls[22]?.text).toContain(`Human brief: ${brief}\n\n[Reference: source]\n${excerpt}`)
   expect(calls[22]?.text).toContain(`[Bot0] ${assignment}`)

@@ -34,6 +34,14 @@ import {
   MIN_MAX_REVISITS_PER_MEMBER,
   resolveRoomRelayCaps
 } from './roomRelayCaps'
+import {
+  MAX_STALL_ESCALATE_AFTER,
+  MAX_STALL_REMIND_AFTER,
+  MIN_STALL_ESCALATE_AFTER,
+  MIN_STALL_REMIND_AFTER,
+  resolveRoomStallConfig,
+  stallEscalationTarget
+} from './roomStallReminder'
 import { RoomAvatarCluster } from './RoomAvatarCluster'
 import { collectOnlineBotIds, memberLiveStatusText } from './RoomGoalStrip'
 import { RoomAvatarEditorDialog } from './RoomAvatarEditorDialog'
@@ -82,6 +90,15 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
   const allRooms = useRooms((s) => s.rooms)
   const relayCaps = resolveRoomRelayCaps(room)
   const relayHops = room.relayChain?.hops ?? 0
+  const stallConfig = resolveRoomStallConfig(room)
+  const stallTurns = room.stallState?.turns ?? 0
+  const stallPaused = relayPause?.reason === 'stall-escalated'
+  const onStallRemindChange = (next: number) => {
+    // Stepping below the minimum toggles between Off (0) and the minimum threshold (2).
+    const stallRemindAfter =
+      next <= 0 ? 0 : next < MIN_STALL_REMIND_AFTER ? (stallConfig.enabled ? 0 : MIN_STALL_REMIND_AFTER) : next
+    updateRoomConfig(room.id, { stallRemindAfter })
+  }
   const [tab, setTab] = useState<RoomTab>('overview')
   const [editing, setEditing] = useState(false)
   const [avatarEditorOpen, setAvatarEditorOpen] = useState(false)
@@ -294,6 +311,58 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
                           checked={relayCaps.allowRelayReturn}
                           onCheckedChange={(allowRelayReturn) => updateRoomConfig(room.id, { allowRelayReturn })}
                           aria-label={t('Allow relay return')}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {room.mode === 'auto' && (
+                    <div
+                      data-testid="room-stall-settings"
+                      className="flex flex-col gap-2 rounded-lg border border-line bg-surface/60 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-medium text-ink-secondary">
+                          {t('Stall reminder')}
+                        </span>
+                        {stallConfig.enabled && (stallTurns > 0 || stallPaused) && (() => {
+                          const stallTarget = stallEscalationTarget(room.stallState, stallConfig)
+                          return (
+                            <span
+                              data-testid="room-inspector-stall-turns"
+                              className="text-[10.5px] text-ink-muted tabular-nums"
+                            >
+                              {t('Idle turns {count}/{max}', {
+                                count: Math.min(stallTurns, stallTarget),
+                                max: stallTarget
+                              })}
+                            </span>
+                          )
+                        })()}
+                      </div>
+                      <p className="text-[11px] leading-[15px] text-ink-muted">
+                        {t('Nudge autonomous rooms that stop making progress, then pause for your review.')}
+                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-ink-secondary">{t('Remind after idle turns')}</span>
+                        <NumberStepper
+                          value={stallConfig.remindAfter}
+                          onChange={onStallRemindChange}
+                          min={0}
+                          max={MAX_STALL_REMIND_AFTER}
+                          suffix={stallConfig.enabled ? undefined : t('Off')}
+                          aria-label={t('Remind after idle turns')}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-ink-secondary">{t('Pause after extra idle turns')}</span>
+                        <NumberStepper
+                          value={stallConfig.escalateAfter}
+                          onChange={(stallEscalateAfter) => updateRoomConfig(room.id, { stallEscalateAfter })}
+                          min={MIN_STALL_ESCALATE_AFTER}
+                          max={MAX_STALL_ESCALATE_AFTER}
+                          disabled={!stallConfig.enabled}
+                          aria-label={t('Pause after extra idle turns')}
                         />
                       </div>
                     </div>

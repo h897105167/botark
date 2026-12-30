@@ -13,6 +13,7 @@ import {
   clampMaxRevisitsPerMember,
   normalizeAllowRelayReturn
 } from './roomRelayCaps'
+import { clampStallEscalateAfter, clampStallRemindAfter } from './roomStallReminder'
 import { isToolRequest } from './toolRequests'
 
 export interface RoomBranchContext {
@@ -77,7 +78,8 @@ export interface CreateBranchedRoomOptions {
  *   fresh room ID so no workspace, outbox, schedules, or runtime pauses carry over.
  * - Inherits the parent's relay loop-prevention settings (`maxRelayHops`,
  *   `maxRevisitsPerMember`, `allowRelayReturn`, matching `limit` and `promptBudget`)
- *   while always starting with zeroed `relayChain` counters.
+ *   and stall-reminder thresholds (`stallRemindAfter`, `stallEscalateAfter`)
+ *   while always starting with zeroed `relayChain` and `stallState` counters.
  */
 export function createBranchedRoom(
   parent: CollabRoom,
@@ -115,6 +117,12 @@ export function createBranchedRoom(
     ...(parent.allowRelayReturn !== undefined
       ? { allowRelayReturn: normalizeAllowRelayReturn(parent.allowRelayReturn) }
       : {}),
+    ...(parent.stallRemindAfter !== undefined
+      ? { stallRemindAfter: clampStallRemindAfter(parent.stallRemindAfter) }
+      : {}),
+    ...(parent.stallEscalateAfter !== undefined
+      ? { stallEscalateAfter: clampStallEscalateAfter(parent.stallEscalateAfter) }
+      : {}),
     branchOrigin
   }
   return rebuildRoomMemory(seeded, { now })
@@ -131,7 +139,7 @@ function conclusionBody(room: CollabRoom, message: RoomMessage): string {
 }
 
 function isAssistantConclusionMessage(message: RoomMessage): boolean {
-  if (message.notice) return false
+  if (message.notice || message.stallReminder) return false
   if (!message.authorBotId && message.author === 'Tool') return false
   if (isHumanRoomMessage(message)) return false
   if (isToolRequest(message.text)) return false

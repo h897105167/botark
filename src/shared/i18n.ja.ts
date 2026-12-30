@@ -3521,4 +3521,13 @@ export const JA: Record<string, string> = {
   "connectivity.reason.redirect_blocked": "クロスオリジンのリダイレクトをブロックしました",
   "connectivity.reason.unsupported_platform": "このプラットフォームには固定のリモートエンドポイントがありません",
   "connectivity.reason.network": "ネットワークエラー",
+  "Stall reminder": "進展なしのリマインダー",
+  "Nudge autonomous rooms that stop making progress, then pause for your review.": "自動ルームの議論が進まなくなったら声をかけ、それでも進まない場合は一時停止して確認を待ちます。",
+  "Remind after idle turns": "進展なしが続いたら知らせるターン数",
+  "Pause after extra idle turns": "さらに進展がなければ一時停止するターン数",
+  "Idle turns {count}/{max}": "進展なし {count}/{max}",
+  "Continue anyway": "このまま続ける",
+  "This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.": "このルームは数ターンにわたって新しい進展がありません。合意済みの内容をまとめ、次のステップか最終結論に進んでください。",
+  "Room stalled ({0} turns without progress). Still awaiting: {1}": "進展がないまま {0} ターン経過したため一時停止しました。返信待ち: {1}",
+  "Room stalled ({0} turns without progress).": "進展がないまま {0} ターン経過したため一時停止しました。",
 }

@@ -1850,4 +1850,13 @@ export const ZH: Record<string, string> = {
   "connectivity.reason.redirect_blocked": "已阻止跨源重定向",
   "connectivity.reason.unsupported_platform": "该平台没有固定的远程端点",
   "connectivity.reason.network": "网络错误",
+  "Stall reminder": "停滞提醒",
+  "Nudge autonomous rooms that stop making progress, then pause for your review.": "当自主群聊连续数轮没有新进展时先提醒，仍无进展则暂停等待你确认。",
+  "Remind after idle turns": "无进展多少轮后提醒",
+  "Pause after extra idle turns": "再无进展多少轮后暂停",
+  "Idle turns {count}/{max}": "无进展 {count}/{max}",
+  "Continue anyway": "仍然继续",
+  "This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.": "讨论已持续数轮但尚无新进展。请汇总已达成的共识，并推进下一步或给出最终结论。",
+  "Room stalled ({0} turns without progress). Still awaiting: {1}": "讨论已停滞（连续 {0} 轮无新进展），待回复：{1}",
+  "Room stalled ({0} turns without progress).": "讨论已停滞（连续 {0} 轮无新进展）",
 }

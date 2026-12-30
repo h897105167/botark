@@ -3523,4 +3523,13 @@ export const KO: Record<string, string> = {
   "connectivity.reason.redirect_blocked": "교차 출처 리디렉션을 차단했어요",
   "connectivity.reason.unsupported_platform": "이 플랫폼에는 고정 원격 엔드포인트가 없어요",
   "connectivity.reason.network": "네트워크 오류",
+  "Stall reminder": "정체 알림",
+  "Nudge autonomous rooms that stop making progress, then pause for your review.": "자율 방에서 진전이 멈추면 먼저 알려 주고, 계속 진전이 없으면 일시 중지해 확인을 기다려요.",
+  "Remind after idle turns": "진전 없이 지나는 턴 수 (알림)",
+  "Pause after extra idle turns": "추가로 진전 없이 지나는 턴 수 (일시 중지)",
+  "Idle turns {count}/{max}": "진전 없음 {count}/{max}",
+  "Continue anyway": "그래도 이어가기",
+  "This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.": "이 방은 여러 턴 동안 새로운 진전이 없었어요. 합의된 내용을 정리하고 다음 단계나 최종 결론으로 넘어가 주세요.",
+  "Room stalled ({0} turns without progress). Still awaiting: {1}": "진전 없이 {0}턴이 지나 일시 중지했어요. 아직 대기 중: {1}",
+  "Room stalled ({0} turns without progress).": "진전 없이 {0}턴이 지나 일시 중지했어요.",
 }

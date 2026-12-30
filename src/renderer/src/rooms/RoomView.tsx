@@ -547,6 +547,17 @@ export const RoomMessageRow = memo(function RoomMessageRow({
   if (message.notice) {
     return <p className="mx-auto text-xs text-ink-muted">{desktopNotice(message.text)}</p>
   }
+  if (message.stallReminder) {
+    return (
+      <p
+        role="status"
+        data-testid="room-stall-reminder"
+        className="mx-auto max-w-[640px] rounded-full border-[0.5px] border-line bg-surface px-3 py-1 text-center text-[11.5px] leading-[16px] text-ink-secondary"
+      >
+        {desktopNotice(message.text)}
+      </p>
+    )
+  }
   if (!message.authorBotId && message.author === 'Tool') {
     return <ToolExecutionCard message={message} />
   }
@@ -853,6 +864,21 @@ export function RoomRelayPauseBanner({
   )
 }
 
+export function RoomStallPauseBanner({ roomId }: { roomId: string }) {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      data-testid="room-continue-stall"
+      onClick={() => void continueRoom(roomId)}
+      title={t('Resume from where the room paused without changing the brief')}
+      className="press rounded-full border border-accent-600/30 bg-accent-50 px-2.5 py-0.5 text-[11.5px] font-medium text-accent-600 hover:bg-accent-100"
+    >
+      {t('Continue anyway')}
+    </button>
+  )
+}
+
 export function RoomView({ id }: { id: string }) {
   useDesktopLocale()
   const t = useT()
@@ -915,7 +941,10 @@ export function RoomView({ id }: { id: string }) {
   const [mentionCursor, setMentionCursor] = useState(0)
   const follow = useTranscriptFollow<HTMLDivElement>({
     // The streaming reply is left out: it counts once, when it is finished.
-    items: visibleMessages.map((message) => ({ id: message.id, counts: !message.notice && !isOwnRoomMessage(message) })),
+    items: visibleMessages.map((message) => ({
+      id: message.id,
+      counts: !message.notice && !message.stallReminder && !isOwnRoomMessage(message)
+    })),
     lastIsMine: isOwnRoomMessage(visibleMessages.at(-1)),
     tail: liveReply ?? speaker
   })
@@ -1235,7 +1264,9 @@ export function RoomView({ id }: { id: string }) {
             {desktopNotice(error)}
           </p>
           {!speaker && roundLimitPause ? (
-            roundLimitPause.reason && roundLimitPause.reason !== 'round-limit' ? (
+            roundLimitPause.reason === 'stall-escalated' ? (
+              <RoomStallPauseBanner roomId={id} />
+            ) : roundLimitPause.reason && roundLimitPause.reason !== 'round-limit' ? (
               <RoomRelayPauseBanner
                 roomId={id}
                 reason={roundLimitPause.reason}

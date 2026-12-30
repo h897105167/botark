@@ -16,10 +16,12 @@ import {
 } from './roomMemory'
 import type { ChatMediaPart } from '@/types'
 import type { RoomRelayChainState } from './roomRelayCaps'
+import type { RoomStallState } from './roomStallReminder'
 
 export { advanceRoomMemory } from './roomMemory'
 export type { RoomMemory, RoomPromptBudget, RoomPromptBudgetPreset, TurnPromptOptions } from './roomMemory'
 export type { RoomRelayCaps, RoomRelayChainState, RoomRelayPauseReason } from './roomRelayCaps'
+export type { RoomStallConfig, RoomStallPauseReason, RoomStallState } from './roomStallReminder'
 
 export interface RoomMember {
   botId: string
@@ -73,6 +75,8 @@ export interface RoomMessage {
   references?: RoomReference[]
   authorBotId?: string
   notice?: boolean
+  /** Non-blocking BotArk stall nudge posted once per stall episode; not a failure notice. */
+  stallReminder?: boolean
   final?: boolean
   handoffBotIds?: string[]
   localOnly?: boolean
@@ -121,6 +125,12 @@ export interface CollabRoom {
   allowRelayReturn?: boolean
   /** Local-only autonomous relay chain counters; reset on human briefs, Continue, clear, and branch. */
   relayChain?: RoomRelayChainState
+  /** Consecutive non-progress autonomous turns before a stall reminder (default 4, 0 = off, range 2..12). */
+  stallRemindAfter?: number
+  /** Additional non-progress turns after the reminder before pausing for review (default 4, range 1..12). */
+  stallEscalateAfter?: number
+  /** Local-only stall counters; reset on human messages, progress, Continue, clear, disable, and branch. */
+  stallState?: RoomStallState
 }
 
 export function normalizeMentionName(name: string): string {
@@ -390,6 +400,14 @@ export function roomFailureNotice(name: string, delivered: boolean): string {
   return delivered ? `${name} 已收到消息，本轮还没有回复。` : `${name} 本轮未送达。`
 }
 
+/**
+ * English, counter-free stall nudge shown to the next speaker inside `turnPrompt`,
+ * matching the rest of the room prompt scaffolding (the transcript keeps the
+ * localized `STALL_REMINDER_NOTICE` diagnostic).
+ */
+export const STALL_REMINDER_PROMPT_LINE =
+  'This room has gone several turns without new progress. Summarize what is settled and move to the next step or a final conclusion.'
+
 const ROOM_NOTICE_SUFFIXES = [
   ' 已收到消息，本轮还没有回复。',
   ' 本轮未送达。',
@@ -479,6 +497,7 @@ export function turnPrompt(
   const compactFrame = opts.compactFrame ?? (rawCursor > 0 && !cursorOutOfRange)
 
   const rawPostText = (message: RoomMessage): string => {
+    if (message.stallReminder) return STALL_REMINDER_PROMPT_LINE
     const text = plainAssistant && (message.authorBotId || message.final)
       ? stripRoomProtocolLines(message.text)
       : message.text
