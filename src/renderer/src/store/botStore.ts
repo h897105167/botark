@@ -281,7 +281,7 @@ export interface BotHubState {
   addBot: (input: NewBotInput) => string
   addAccountsToBot: (botId: string, drafts: AccountDraft[]) => void
   renameBot: (botId: string, name: string, opts?: { lock?: boolean }) => void
-  setBotAvatar: (botId: string, avatar: string | undefined) => void
+  setBotAvatar: (botId: string, avatar: string | undefined, mode?: Bot['avatarMode']) => void
   setBotCharacter: (botId: string, character: { shape?: string; color?: string }) => void
   /** Delete a bot; accounts no other bot uses are signed out and dropped. */
   removeBot: (botId: string) => Promise<void>
@@ -1834,7 +1834,10 @@ export const useBotStore = create<BotHubState>()(
       if (trimmed) patchBot(botId, () => ({ name: trimmed, nameLocked: opts?.lock ?? true }))
     },
 
-    setBotAvatar: (botId, avatar) => patchBot(botId, () => ({ avatar })),
+    setBotAvatar: (botId, avatar, mode) => patchBot(botId, b => ({
+      avatar,
+      ...(b.platformId === 'meta-muse' ? { avatarMode: mode ?? (avatar ? 'photo' as const : 'character' as const) } : {})
+    })),
 
     setBotCharacter: (botId, character) =>
       patchBot(botId, (b) => ({
