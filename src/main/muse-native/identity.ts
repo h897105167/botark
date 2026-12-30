@@ -1,5 +1,6 @@
 import type { MuseIdentityView } from '@shared/ipc'
 import { inferMediaMime } from '../mediaMime'
+import { fetchAvatarMotion } from './avatarMotion'
 import type { FetchFn } from './controlPlane'
 import { fetchFsRawPreview } from './fs'
 import type { MuseNativeGateway } from './gateway'
@@ -287,6 +288,7 @@ export async function fetchMuseIdentitySnapshot(
     displayName: fields.displayName,
     emoji: fields.emoji,
     avatarDataUrl,
+    motion: avatarDataUrl ? await fetchAvatarMotion(gateway, gadgetIdentityRaw) : undefined,
     ...(!avatarDataUrl && avatarIssue ? { avatarIssue } : {}),
     avatarColor: fields.avatarColor
   }

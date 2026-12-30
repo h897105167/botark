@@ -1,6 +1,8 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
+import { MusePortrait } from './MusePortrait'
+import { rememberMotion, useMuseMotion } from '@/store/museMotion'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import {
@@ -38,6 +40,8 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
   const setBotCharacter = useBotStore((s) => s.setBotCharacter)
   const renameBot = useBotStore((s) => s.renameBot)
   const [tab, setTab] = useState<'bot' | 'upload'>(bot.avatar ? 'upload' : 'bot')
+  const entry = useMuseMotion(s => s.entries.get(bot.id))
+  const motion = entry && entry.poster === bot.avatar && entry.accountId === bot.activeAccountId ? entry.clips : undefined
   const [poke, setPoke] = useState(0)
   const [syncingMuse, setSyncingMuse] = useState(false)
   const [museSyncHint, setMuseSyncHint] = useState<string>()
@@ -93,7 +97,8 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
       const identity = await muse.syncIdentity(bot.activeAccountId)
       if (selectionId.current !== selection) return
       if (identity.avatarDataUrl) {
-        setBotAvatar(bot.id, identity.avatarDataUrl)
+        rememberMotion(bot.id, bot.activeAccountId, identity)
+        setBotAvatar(bot.id, identity.avatarDataUrl, 'muse')
         setTab('upload')
       }
       if (identity.displayName && /^(?:Meta Muse|Muse)(?:\s+\d+)?$/i.test(bot.name.trim())) {
@@ -257,10 +262,24 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
       ) : (
         <div className="flex flex-col items-center gap-3 py-4">
           {bot.avatar ? (
-            <img src={bot.avatar} alt="" className="size-24 rounded-full object-cover ring-1 ring-line" />
+            <MusePortrait id={bot.id} poster={bot.avatar} className="size-24 rounded-full object-cover ring-1 ring-line" />
           ) : (
             <div className="flex size-24 items-center justify-center rounded-full bg-hover">
               <GrokBotMark seed={bot.id} shape={currentShape} color={currentColor} sizePx={64} />
+            </div>
+          )}
+          {bot.avatar && (bot.avatarMode === 'muse' || bot.avatarMode === 'still') && (
+            <div className="flex items-center gap-2 text-xs">
+              <span>{motion?.idle
+                ? motion.working ? desktopCopy('待机和工作动画', 'Idle and working clips') : desktopCopy('待机动画', 'Idle clip')
+                : motion?.working ? desktopCopy('仅工作时播放', 'Working clip only') : desktopCopy('暂无可用动画，显示静态头像', 'No clip available. Showing photo.')}</span>
+              {(motion || bot.avatarMode === 'still') && (
+                <Button variant="secondary" size="sm" onClick={() =>
+                  setBotAvatar(bot.id, bot.avatar, bot.avatarMode === 'muse' ? 'still' : 'muse')
+                }>
+                  {bot.avatarMode === 'muse' ? desktopCopy('暂停动画', 'Pause animation') : desktopCopy('播放动画', 'Play animation')}
+                </Button>
+              )}
             </div>
           )}
           <input
