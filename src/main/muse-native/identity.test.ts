@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { extractMuseIdentityFields, parseIdentityMarkdown } from './identity'
+import { describe, expect, it, vi } from 'vitest'
+import { extractMuseIdentityFields, fetchMuseIdentitySnapshot, parseIdentityMarkdown } from './identity'
 
 describe('Muse virtual avatar & identity extraction', () => {
   it('extracts persona name, muse_id, and avatar hashes from identity + peers.status payloads', () => {
@@ -16,6 +16,40 @@ describe('Muse virtual avatar & identity extraction', () => {
       avatarRef: undefined,
       avatarColor: undefined
     })
+  })
+
+  it('downloads the Muse Gadget still through its authenticated Noise endpoint', async () => {
+    const binaryCalls: Array<{ method: string; params: Record<string, unknown> }> = []
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { ok: true, result: { display_name: 'Muse self', avatar: { image: { light: '/api/gadget/identity/avatar?variant=base&media=image&appearance=light', dark: '/api/gadget/identity/avatar?variant=base&media=image&appearance=dark' } } } }
+        : { ok: true, result: {} },
+      requestBinary: async (method: string, params: Record<string, unknown>) => {
+        binaryCalls.push({ method, params })
+        return { body: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), contentType: 'image/png' }
+      }
+    }
+
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+
+    expect(identity.avatarDataUrl).toMatch(/^data:image\/png;base64,/)
+    expect(binaryCalls).toEqual([{
+      method: 'gadget.identity.avatar',
+      params: { variant: 'base', appearance: 'light', size: '', format: '' }
+    }])
+  })
+
+  it('does not request a non-canonical URL as a Muse Gadget avatar', async () => {
+    const binary = vi.fn()
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { ok: true, result: { avatar: { image: { light: 'https://example.invalid/avatar.png' } } } }
+        : { ok: true, result: {} },
+      requestBinary: binary
+    }
+
+    await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    expect(binary).not.toHaveBeenCalledWith('gadget.identity.avatar', expect.anything(), expect.anything(), expect.anything())
   })
 
   it('parses IDENTITY.md fallback fields cleanly', () => {

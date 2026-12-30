@@ -196,6 +196,8 @@ export const MUSE_METHODS: Record<string, MuseMethodSpec> = {
   "fs.list": { httpMethod: "POST", path: "/fs/list" },
   "fs.mkdir": { httpMethod: "POST", path: "/fs/mkdir" },
   "fs.raw": { httpMethod: "GET", path: "/fs/raw/{*path}", responseType: "binary", channel: "media" },
+  "gadget.identity": { httpMethod: "GET", path: "/api/gadget/identity", maxResponseBytes: 8192, noiseOnly: true },
+  "gadget.identity.avatar": { httpMethod: "GET", path: "/api/gadget/identity/avatar?variant={variant}&media=image&appearance={appearance}&size={size}&format={format}", responseType: "binary", maxResponseBytes: 524288, channel: "media", noiseOnly: true },
   "fs.read": { httpMethod: "POST", path: "/fs/read" },
   "fs.reads": { httpMethod: "POST", path: "/fs/reads" },
   "fs.rename": { httpMethod: "POST", path: "/fs/rename" },

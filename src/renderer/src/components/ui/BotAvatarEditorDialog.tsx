@@ -102,9 +102,9 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
       if (identity.avatarDataUrl) {
         setMuseSyncHint(desktopCopy("已导入 Muse 虚拟形象{0}", "Imported Muse avatar{0}", [(identity.displayName ? `（${identity.displayName}）` : '')]))
       } else if (identity.displayName) {
-        setMuseSyncHint(desktopCopy("已同步 Muse 角色名「{0}」（当前账号未设置自定义头像图片）", "Synced the Muse name “{0}”. This account has no custom avatar.", [(identity.displayName)]))
+        setMuseSyncHint(desktopCopy("已同步 Muse 角色名「{0}」，但 Muse 未返回可导入的形象图片", "Synced the Muse name “{0}”, but Muse did not return an importable avatar image.", [(identity.displayName)]))
       } else {
-        setMuseSyncHint(desktopCopy("当前 Muse 账号暂未配置自定义虚拟形象图片", "This Muse account has no custom avatar yet."))
+        setMuseSyncHint(desktopCopy("Muse 暂未返回可导入的形象图片", "Muse did not return an importable avatar image."))
       }
     } catch {
       if (selectionId.current === selection) setMuseSyncHint(desktopCopy("无法读取 Muse 虚拟形象，请确认账号在线后重试", "Couldn’t load the Muse avatar. Make sure the account is online and try again."))
