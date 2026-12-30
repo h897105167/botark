@@ -1,4 +1,4 @@
-import { app, ipcMain, nativeImage, Notification, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, Notification, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import {
   NOTIFICATIONS_CHANNEL,
@@ -42,20 +42,6 @@ function savePrefs(path: string, prefs: NotificationPreferences): void {
   writeJsonAtomic(path, prefs)
 }
 
-function replyIcon(data?: string) {
-  if (!data || process.platform !== 'win32') return
-  try {
-    const png = Buffer.from(data.slice('data:image/png;base64,'.length), 'base64')
-    if (png.length < 33 || png.toString('ascii', 12, 16) !== 'IHDR') return
-    const size = png.readUInt32BE(16)
-    if (!size || size > 256 || png.readUInt32BE(20) !== size) return
-    const icon = nativeImage.createFromBuffer(png)
-    return icon.isEmpty() ? undefined : icon
-  } catch {
-    return undefined
-  }
-}
-
 function createTransport(getWindow: () => BrowserWindow | null): NotificationTransport {
   const supported = (): boolean => {
     try {
@@ -71,10 +57,7 @@ function createTransport(getWindow: () => BrowserWindow | null): NotificationTra
     show(options: NotificationShowOptions, onClick: () => void): boolean {
       if (!supported()) return false
       try {
-        const icon = replyIcon(options.avatarPng)
-        const notification = new Notification({
-          title: options.title, body: options.body, ...(icon ? { icon } : {})
-        })
+        const notification = new Notification({ title: options.title, body: options.body })
         notification.on('click', onClick)
         notification.show()
         return true

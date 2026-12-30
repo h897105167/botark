@@ -19,7 +19,6 @@ import {
 } from '@shared/notifications'
 
 export interface NotificationShowOptions {
-  avatarPng?: string
   title: string
   body: string
 }
@@ -156,11 +155,7 @@ export class DesktopNotificationCenter {
 
   private show(payload: DesktopNotificationPayload): boolean {
     try {
-      const ok = this.transport.show({
-        title: payload.title,
-        body: payload.body,
-        ...(payload.avatarPng ? { avatarPng: payload.avatarPng } : {})
-      }, () => {
+      const ok = this.transport.show({ title: payload.title, body: payload.body }, () => {
         this.transport.focusWindow()
         this.transport.emitClick({
           ...(payload.kind ? { kind: payload.kind } : {}),

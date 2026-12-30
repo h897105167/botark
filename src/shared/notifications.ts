@@ -29,7 +29,6 @@ export interface NotificationState {
 }
 
 export interface DesktopNotificationPayload {
-  avatarPng?: string
   /** Stable per-item dedupe key, e.g. `reply:<botId>:<messageId>` or `approval:<id>`. */
   key: string
   category: NotificationCategory
@@ -279,7 +278,6 @@ export function sanitizeNotificationPayload(raw: unknown): DesktopNotificationPa
   const title = sanitizeNotificationText(record['title'], NOTIFICATION_TITLE_MAX)
   const body = sanitizeNotificationText(record['body'], NOTIFICATION_BODY_MAX)
   if (!key || (!title && !body)) return null
-  const icon = record['avatarPng']
   const kind = isNotificationKind(record['kind']) ? record['kind'] : undefined
   const botId = sanitizeId(record['botId'])
   const roomId = sanitizeId(record['roomId'])
@@ -289,9 +287,6 @@ export function sanitizeNotificationPayload(raw: unknown): DesktopNotificationPa
     category: record['category'],
     title,
     body,
-    ...(kind === 'reply' && record['category'] === 'replies' && botId &&
-      typeof icon === 'string' && icon.length <= 400_000 &&
-      /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(icon) ? { avatarPng: icon } : {}),
     ...(kind ? { kind } : {}),
     ...(botId ? { botId } : {}),
     ...(roomId ? { roomId } : {}),

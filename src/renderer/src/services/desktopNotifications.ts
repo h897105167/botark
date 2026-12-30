@@ -1,5 +1,4 @@
 import { adapterRegistry } from '@adapters/registry'
-import { notificationAvatar } from './notificationAvatar'
 import type { MuseApproval, PlatformId } from '@adapters/types'
 import {
   createBoundedKeySet,
@@ -179,14 +178,7 @@ export function notifyBotReply(
     tr: t
   })
   if (!payload) return
-  const target = { kind: 'reply' as const, botId: bot.id }
-  if (!bot.avatar || shouldSuppressNotification(notificationContext(), target)) {
-    deliver(payload, target)
-    return
-  }
-  void notificationAvatar(bot.avatar).then(avatarPng => {
-    deliver(avatarPng ? { ...payload, avatarPng } : payload, target)
-  })
+  deliver(payload, { kind: 'reply', botId: bot.id })
 }
 
 async function pullInternalDecisions(isActive: () => boolean): Promise<void> {
