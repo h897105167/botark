@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { MUSE_METHODS } from './methods'
+import { SERVICE } from './transport'
 import { extractMuseIdentityFields, fetchMuseIdentitySnapshot, parseIdentityMarkdown } from './identity'
 
 describe('Muse virtual avatar & identity extraction', () => {
@@ -16,6 +18,38 @@ describe('Muse virtual avatar & identity extraction', () => {
       avatarRef: undefined,
       avatarColor: undefined
     })
+  })
+
+  it('routes both Gadget endpoints to the SDK Gadget service', () => {
+    for (const method of ['gadget.identity', 'gadget.identity.avatar']) {
+      expect(SERVICE[MUSE_METHODS[method]!.service ?? 'daemon']).toBe(6)
+    }
+  })
+
+  it('distinguishes a denied identity request from an absent avatar', async () => {
+    const gateway = {
+      request: async (method: string) => {
+        if (method === 'gadget.identity') throw Object.assign(new Error(), { status: 403 })
+        return {}
+      }
+    }
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    expect(identity.avatarIssue).toBe('denied')
+  })
+
+  it('retries a truncated still with a smaller WebP rendition', async () => {
+    const requestBinary = vi.fn()
+      .mockResolvedValueOnce({ truncated: true })
+      .mockResolvedValueOnce({ body: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), contentType: 'image/png' })
+    const gateway = {
+      request: async (method: string) => method === 'gadget.identity'
+        ? { avatar: { image: { light: '/api/gadget/identity/avatar' } } } : {},
+      requestBinary
+    }
+    const identity = await fetchMuseIdentitySnapshot(gateway as never, vi.fn() as never)
+    expect(requestBinary.mock.calls[1]?.[1]).toMatchObject({ size: '512', format: 'webp' })
+    expect(identity.avatarDataUrl).toBeTruthy()
+    expect(identity.avatarIssue).toBeUndefined()
   })
 
   it('downloads the Muse Gadget still through its authenticated Noise endpoint', async () => {

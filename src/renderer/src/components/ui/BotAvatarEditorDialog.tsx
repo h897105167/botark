@@ -101,6 +101,16 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
       }
       if (identity.avatarDataUrl) {
         setMuseSyncHint(desktopCopy("已导入 Muse 虚拟形象{0}", "Imported Muse avatar{0}", [(identity.displayName ? `（${identity.displayName}）` : '')]))
+      } else if (identity.avatarIssue) {
+        const hints = {
+          denied: desktopCopy("Muse 拒绝读取形象，请检查 Gadget 身份读取权限", "Muse denied avatar access. Check Gadget identity permissions."),
+          identity: desktopCopy("读取 Muse Gadget 身份失败", "Could not read the Muse Gadget identity."),
+          download: desktopCopy("已找到 Muse 形象，但图片下载失败", "Found the Muse avatar but could not download it."),
+          size: desktopCopy("Muse 形象超过 512 KiB，未能获取小图", "The Muse avatar exceeds 512 KiB and no smaller image was available."),
+          format: desktopCopy("Muse 返回的图片为空或格式不支持", "The Muse image was empty or unsupported."),
+          url: desktopCopy("无法识别 Muse 形象图片地址", "Unrecognized Muse avatar URL.")
+        }
+        setMuseSyncHint(hints[identity.avatarIssue])
       } else if (identity.displayName) {
         setMuseSyncHint(desktopCopy("已同步 Muse 角色名「{0}」，但 Muse 未返回可导入的形象图片", "Synced the Muse name “{0}”, but Muse did not return an importable avatar image.", [(identity.displayName)]))
       } else {
